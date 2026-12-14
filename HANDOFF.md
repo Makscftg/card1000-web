@@ -4,13 +4,16 @@
 
 ## Где сейчас
 
-- Проект: `/home/user/opencode/card1000-web` (самостоятельный, git пока не
-  инициализирован).
+- Проект: `/home/user/opencode/card1000-web` (git инициализирован, ветка
+  `main`, remote `origin` → `Makscftg/card1000-web`).
 - Источник (только чтение): `/home/user/opencode/card1000-project`.
 - Готово: задачи **00** (каркас), **01** (движок), **02** (локальная партия
   и боты), **03** (экран настроек), **04** (игровой стол), **05** (сквозной
-  сценарий приложения), **06** (автосохранение и продолжение партии).
-- Следующая: **задача 07** — [`tasks/07-github-pages.md`](./tasks/07-github-pages.md).
+  сценарий приложения), **06** (автосохранение и продолжение партии),
+  **07** (GitHub Pages: деплой, README, workflow).
+- Опубликовано: <https://makscftg.github.io/card1000-web/>,
+  репозиторий: <https://github.com/Makscftg/card1000-web>.
+- Следующая: **задача 08** — [`tasks/08-qa.md`](./tasks/08-qa.md).
 - План и статусы: [`tasks/README.md`](./tasks/README.md).
 
 ## Зафиксированные решения
@@ -19,7 +22,7 @@
   `bot_`.
 - Сети нет: без backend, socket.io, axios, react-router, auth, лобби, реплеев.
 - Одна сложность ботов. Автосохранение — задача 06. Деплой — задача 07
-  (отдельный репозиторий `card1000-web`, GitHub Actions).
+  (репозиторий `card1000-web`, GitHub Actions, `base: './'`).
 - UI берём из `frontend/src/pages/GameTable.tsx` + `table.css` исходного
   проекта (не из `prototype/`).
 
@@ -38,6 +41,9 @@ src/App.tsx        session: setup → GameScreen(useLocalGame) → setup,
                    подтверждение выхода и ErrorBoundary
 src/main.tsx       без StrictMode, без роутера
 scripts/           engine-smoke, bot-smoke, simulate
+.github/workflows/deploy.yml   сборка и публикация на GitHub Pages
+public/.nojekyll   отключает Jekyll на Pages
+public/favicon.svg иконка вкладки
 ```
 
 Ключи `localStorage` для настроек: `card1000:playerName`, `card1000:rules`.
@@ -68,6 +74,18 @@ npm run smoke:bots
 GAMES=5 npm run simulate
 npm run build
 npm run dev            # http://localhost:3100
+```
+
+Деплой: push в `main` → GitHub Actions «Deploy to GitHub Pages» (Node 20,
+`npm ci`, `npm run build`, артефакт `dist`). Pages: Settings → Pages →
+Source = GitHub Actions. Локальная проверка подкаталога:
+
+```bash
+npm run build
+mkdir -p /tmp/opencode/pages-test/card1000-web
+cp -a dist/. /tmp/opencode/pages-test/card1000-web/
+cd /tmp/opencode/pages-test && python3 -m http.server 4173
+# открыть http://localhost:4173/card1000-web/
 ```
 
 ## Важные детали и грабли
@@ -122,12 +140,17 @@ npm run dev            # http://localhost:3100
   «Начать партию» перезаписывает сохранение, «Новая партия»/«Удалить
   сохранение» очищают; битый JSON игнорируется. Размер ~24 КБ после 2–3
   раундов.
+- GitHub Pages (задача 07) проверен: `npm run build` проходит, в
+  `dist/index.html` пути `./assets/...`; сборка из подкаталога
+  `/card1000-web/` работает в Firefox (JS/CSS/favicon 200, старт партии,
+  продолжение после F5, без 404); workflow на push в `main` завершился
+  успешно; живой сайт <https://makscftg.github.io/card1000-web/> открывается.
 
 ## Промпт для нового диалога
 
 ```text
 Проект: /home/user/opencode/card1000-web. Прочитай HANDOFF.md и
-tasks/07-github-pages.md, выполни задачу 07. Источник
+tasks/08-qa.md, выполни задачу 08. Источник
 /home/user/opencode/card1000-project только читай. После проверок обнови
 статус и раздел «Результат».
 ```

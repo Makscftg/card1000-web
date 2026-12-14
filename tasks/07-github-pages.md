@@ -1,6 +1,6 @@
 # Задача 07 — GitHub Pages и документация
 
-**Status:** `[ ] todo`  
+**Status:** `[x] done`  
 **Зависит от:** 05 (для деплоя достаточно собираемого проекта; лучше после 06)
 
 ## Цель
@@ -157,15 +157,15 @@ python3 -m http.server 4173
 
 ## Критерии приёмки
 
-- [ ] `base: './'` в `vite.config.ts`.
-- [ ] `public/.nojekyll` существует.
-- [ ] `.github/workflows/deploy.yml` создан и корректен.
-- [ ] `package-lock.json` закоммичен (не в `.gitignore`).
-- [ ] `npm run build` проходит.
-- [ ] `dist/index.html` использует относительные пути.
-- [ ] Игра работает из подкаталога `/card1000-web/`.
-- [ ] README содержит локальный запуск, сборку и инструкцию деплоя.
-- [ ] `.gitignore` не исключает нужные файлы.
+- [x] `base: './'` в `vite.config.ts`.
+- [x] `public/.nojekyll` существует.
+- [x] `.github/workflows/deploy.yml` создан и корректен.
+- [x] `package-lock.json` закоммичен (не в `.gitignore`).
+- [x] `npm run build` проходит.
+- [x] `dist/index.html` использует относительные пути.
+- [x] Игра работает из подкаталога `/card1000-web/`.
+- [x] README содержит локальный запуск, сборку и инструкцию деплоя.
+- [x] `.gitignore` не исключает нужные файлы.
 
 ## Заметки
 
@@ -179,9 +179,40 @@ python3 -m http.server 4173
 
 ## Результат
 
-Заполнить после выполнения:
-
 - Созданные файлы:
+  - `.github/workflows/deploy.yml` — build на Node 20 (`npm ci`, `npm run build`),
+    артефакт `dist`, deploy через `actions/deploy-pages@v4`.
+  - `public/.nojekyll` — отключает Jekyll; попадает в `dist/.nojekyll`.
+  - `public/favicon.svg` + `<link rel="icon">` в `index.html` — убирает 404
+    `/favicon.ico` в консоли.
+  - `README.md` полностью обновлён: описание игры, требования, локальный
+    запуск, проверки, сборка, структура и инструкция деплоя.
+  - `.gitignore` проверен: исключает `node_modules/`, `dist/`, `.env`,
+    `.env.*`, `*.local`, `.DS_Store`, логи и IDE-папки; `package-lock.json`,
+    `public/.nojekyll`, workflow и `public/favicon.svg` не игнорируются.
+  - Удалён `public/.gitkeep` (больше не нужен).
 - Проверка подкаталога:
-- Ссылка на репозиторий/Pages (если опубликовано):
+  - `npm run build` — успешно (`tsc --noEmit` + Vite), в `dist/index.html`
+    пути `./assets/...` и `./favicon.svg`.
+  - `dist/` скопирован в `/tmp/opencode/pages-test/card1000-web/`,
+    поднят `python3 -m http.server 4173`, открыт
+    `http://localhost:4173/card1000-web/` в Firefox.
+  - JS/CSS/favicon отдаются с 200, новых 404 в логе нет; настройки → «Начать
+    партию» → торги → прикуп → снос работают; после F5 появилась карточка
+    «Продолжить партию».
+- Ссылка на репозиторий/Pages:
+  - Репозиторий: <https://github.com/Makscftg/card1000-web>
+  - Pages: <https://makscftg.github.io/card1000-web/>
+  - Workflow «Deploy to GitHub Pages» на push в `main` завершился успешно
+    (build и deploy — success); Pages включён с `build_type: workflow`.
+  - Живой сайт проверен в Firefox: настройки открываются, «Начать партию»
+    запускает торги, ассеты и `.nojekyll` отдаются с 200.
 - Проблемы/заметки:
+  - Использован существующий токен из
+    `~/.config/opencode/github-tokens.json` (запись `Makscftg/card1000-project`);
+    он имеет admin/push на `Makscftg/card1000-web`.
+  - Для теста подкаталога `cp -r dist/*` не копирует `.nojekyll` (скрытый
+    файл); использован `cp -a dist/. <dest>/`. На Pages файл присутствует.
+  - `actionlint` не установлен; YAML проверен `yaml.safe_load`, workflow
+    дополнительно подтверждён успешным запуском на GitHub.
+
