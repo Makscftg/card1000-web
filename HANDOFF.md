@@ -1,0 +1,133 @@
+# HANDOFF — card1000-web
+
+Компактная точка входа для нового диалога. Читать вместо истории чата.
+
+## Где сейчас
+
+- Проект: `/home/user/opencode/card1000-web` (самостоятельный, git пока не
+  инициализирован).
+- Источник (только чтение): `/home/user/opencode/card1000-project`.
+- Готово: задачи **00** (каркас), **01** (движок), **02** (локальная партия
+  и боты), **03** (экран настроек), **04** (игровой стол), **05** (сквозной
+  сценарий приложения), **06** (автосохранение и продолжение партии).
+- Следующая: **задача 07** — [`tasks/07-github-pages.md`](./tasks/07-github-pages.md).
+- План и статусы: [`tasks/README.md`](./tasks/README.md).
+
+## Зафиксированные решения
+
+- 3 игрока: `you` + `Bot Alice` + `Bot Bob`; боты определяются по префиксу
+  `bot_`.
+- Сети нет: без backend, socket.io, axios, react-router, auth, лобби, реплеев.
+- Одна сложность ботов. Автосохранение — задача 06. Деплой — задача 07
+  (отдельный репозиторий `card1000-web`, GitHub Actions).
+- UI берём из `frontend/src/pages/GameTable.tsx` + `table.css` исходного
+  проекта (не из `prototype/`).
+
+## Что уже лежит в проекте
+
+```
+src/engine/        движок: types, deck, trick, strategy, simulation,
+                   bid-simulation, game-engine, env (шим), index (barrel)
+src/local/         types, createGame, botTurn, useLocalGame, persistence
+src/types/         gameRules (копия из исходного frontend)
+src/components/    GameRulesForm (копия из исходного frontend),
+                   ErrorBoundary (предохранитель игрового экрана)
+src/pages/         SetupPage, GameTable (стол на пропсах, без сети)
+src/table.css      стили стола из исходного frontend (без правок)
+src/App.tsx        session: setup → GameScreen(useLocalGame) → setup,
+                   подтверждение выхода и ErrorBoundary
+src/main.tsx       без StrictMode, без роутера
+scripts/           engine-smoke, bot-smoke, simulate
+```
+
+Ключи `localStorage` для настроек: `card1000:playerName`, `card1000:rules`.
+Автосохранение партии — `card1000:save` (версия 1, обрезка `logs` до 200).
+
+Ключевые API:
+
+- `createLocalGame(config, { allBots? })` → `GameState` (сразу после
+  `startGame`).
+- `runBotTurn(state)` → новый `GameState` (чистая, без таймеров).
+- `useLocalGame(config, initial?)` → `{ state, meId, actions, scoreHistory,
+  setScoreHistory, isBotThinking, lastError, clearError }`. `initial` —
+  `{ state, scoreHistory? }` для продолжения сохранённой партии.
+- `persistence.ts`: `loadSavedGame`, `saveGame`, `clearSavedGame`,
+  `hasSavedGame`; завершённая партия активной не считается.
+- `actions`: `placeBid, passBid, takeTalon, giveCards, declareFinalBid,
+  playCard, declareMarriage, writeOff, requestTalonRedeal`.
+- `isBotId`, `currentIsBot` — из `src/local/botTurn.ts`.
+
+## Команды
+
+```bash
+cd /home/user/opencode/card1000-web
+npm install            # уже выполнено
+npm run typecheck
+npm run smoke:engine
+npm run smoke:bots
+GAMES=5 npm run simulate
+npm run build
+npm run dev            # http://localhost:3100
+```
+
+## Важные детали и грабли
+
+- `strategy.ts` использует `env.ts`, а не `process.env`; `console.log` из
+  движка удалены.
+- В `passBid` добавлен фикс: все пасуют при `bid === 0` → раздающий
+  принудительно берёт заказ 100.
+- `MAX_STEPS` в `simulate.ts` (по умолчанию 20000) — это диагностический
+  лимит, а не зависание: партии бывают до ~563 раундов. Для длинных прогонов
+  задавать `MAX_STEPS=120000`.
+- Симуляция медленная (~30 с на партию при 48 прокрутках) — производительность
+  замерять в задаче 08.
+- Боты не расписываются и не повышают финальный заказ — как в исходнике.
+- `GameTable` — чистый компонент: `gameState`, `meId`, `actions`, `onExit`,
+  `scoreHistory`, `setScoreHistory`, `error`, `onDismissError`. Сеть не
+  импортируется.
+- Правила за столом только для чтения; меняются только на экране настроек.
+- `src/App.tsx` — реальный flow: `session` (`nickname` + `rules`) → `SetupPage`
+  или `GameScreen`; выход из незавершённой партии подтверждается
+  `window.confirm`, из финала — без подтверждения; `GameScreen` обёрнут в
+  `ErrorBoundary`.
+- Автосохранение живёт в `useLocalGame` (debounce 300 мс). В `config`
+  сохраняются только `nickname` и `rules` — не передавать туда `resume`,
+  иначе состояние и логи вложатся в сохранение. `finished` очищает ключ
+  сразу; «Новая партия» и старт новой игры тоже очищают/перезаписывают его.
+- Сохранение проверяется минимальной валидацией: версия 1, 3 игрока,
+  обязательный `you`, форма истории; битые данные просто игнорируются.
+
+## Проверено на момент handoff
+
+- `typecheck`, `smoke:engine`, `smoke:bots`, `build` — проходят.
+- 20/20 классических партий без ошибок; 10/10 с золотым коном при
+  `MAX_STEPS=120000`.
+- `useLocalGame` проверен в браузере временным harness: 3 раунда, без ошибок
+  и дублей таймеров. Harness удалён.
+- Экран настроек (задача 03) проверен в браузере: сохранение имени/правил,
+  пресеты, `onStart`, сброс, битые данные в `localStorage`, ширина 356–386 px
+  без горизонтальной прокрутки.
+- Игровой стол (задача 04) проверен в браузере: торги, прикуп, снос,
+  финальный заказ, розыгрыш карт, drawer «Счёт»/«Правила», переключатель
+  марьяжа, финальный overlay; 8 раундов без ошибок консоли; ширина 386 px без
+  горизонтальной прокрутки.
+- Сквозной сценарий (задача 05) проверен в Firefox: настройки → стол, более
+  10 раундов с торгами/прикупом/сносом/заказом/взятками, выход с
+  подтверждением и без, финальный overlay и «Новая партия», плашка ошибки с
+  «Закрыть», `ErrorBoundary`; сеть — только статические файлы.
+- Автосохранение (задача 06) проверено в Firefox: 2 раунда → F5 → карточка
+  «Продолжить» с ником, раундом и счётом; восстановление руки/фазы/счёта/
+  истории; сохранение с ходом бота → бот сам продолжает (`talon_open` →
+  розыгрыш, без дублей); финал очищает ключ и карточка больше не появляется;
+  «Начать партию» перезаписывает сохранение, «Новая партия»/«Удалить
+  сохранение» очищают; битый JSON игнорируется. Размер ~24 КБ после 2–3
+  раундов.
+
+## Промпт для нового диалога
+
+```text
+Проект: /home/user/opencode/card1000-web. Прочитай HANDOFF.md и
+tasks/07-github-pages.md, выполни задачу 07. Источник
+/home/user/opencode/card1000-project только читай. После проверок обнови
+статус и раздел «Результат».
+```

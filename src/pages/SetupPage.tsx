@@ -1,0 +1,213 @@
+import { useEffect, useState } from 'react'
+import GameRulesForm from '../components/GameRulesForm'
+import {
+  DEFAULT_GAME_RULES,
+  normalizeRules,
+  type GameRules,
+} from '../types/gameRules'
+
+const NAME_STORAGE_KEY = 'card1000:playerName'
+const RULES_STORAGE_KEY = 'card1000:rules'
+const DEFAULT_NAME = 'Вы'
+const MAX_NAME_LENGTH = 20
+
+export interface SavedGameSummary {
+  nickname: string
+  round: number
+  scores: { name: string; score: number }[]
+}
+
+interface SetupPageProps {
+  initialName?: string
+  initialRules?: GameRules
+  onStart: (config: { nickname: string; rules: GameRules }) => void
+  savedGame?: SavedGameSummary | null
+  onContinue?: () => void
+  onDeleteSaved?: () => void
+}
+
+/** Читаем сохранённое имя; битые данные не должны ломать экран. */
+function readStoredName(): string | undefined {
+  try {
+    const saved = localStorage.getItem(NAME_STORAGE_KEY)
+    if (!saved) return undefined
+    return saved.trim().slice(0, MAX_NAME_LENGTH) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Читаем сохранённые правила; старые/битые данные нормализуем. */
+function readStoredRules(): GameRules | undefined {
+  try {
+    const saved = localStorage.getItem(RULES_STORAGE_KEY)
+    if (!saved) return undefined
+    const parsed: unknown = JSON.parse(saved)
+    if (!parsed || typeof parsed !== 'object') return undefined
+    return normalizeRules(parsed as Partial<GameRules>)
+  } catch {
+    return undefined
+  }
+}
+
+function persistName(name: string): void {
+  try {
+    localStorage.setItem(NAME_STORAGE_KEY, name)
+  } catch {
+    // приватный режим или переполнение — настройки просто не сохранятся
+  }
+}
+
+function persistRules(rules: GameRules): void {
+  try {
+    localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rules))
+  } catch {
+    // приватный режим или переполнение — настройки просто не сохранятся
+  }
+}
+
+export default function SetupPage({
+  initialName,
+  initialRules,
+  onStart,
+  savedGame,
+  onContinue,
+  onDeleteSaved,
+}: SetupPageProps) {
+  const [name, setName] = useState(() => {
+    const fromProps = initialName?.trim()
+    if (fromProps) return fromProps.slice(0, MAX_NAME_LENGTH)
+    return readStoredName() ?? DEFAULT_NAME
+  })
+  const [rules, setRules] = useState<GameRules>(() => {
+    if (initialRules) return normalizeRules(initialRules)
+    return readStoredRules() ?? { ...DEFAULT_GAME_RULES }
+  })
+
+  useEffect(() => {
+    persistName(name)
+  }, [name])
+
+  useEffect(() => {
+    persistRules(rules)
+  }, [rules])
+
+  const handleNameChange = (value: string) => {
+    setName(value.slice(0, MAX_NAME_LENGTH))
+  }
+
+  const handleReset = () => {
+    setRules({ ...DEFAULT_GAME_RULES })
+  }
+
+  const handleStart = () => {
+    const nickname = name.trim().slice(0, MAX_NAME_LENGTH) || DEFAULT_NAME
+    persistName(nickname)
+    persistRules(rules)
+    onStart({ nickname, rules })
+  }
+
+  return (
+    <div className="min-h-screen bg-[#050d0a] px-4 py-6 text-[#f1f6f2] sm:py-10">
+      <div className="mx-auto w-full max-w-[720px]">
+        <header className="rounded-2xl border border-[#d8b46a]/25 bg-[radial-gradient(circle_at_top,_#123326_0%,_#071711_70%)] px-5 py-6 text-center shadow-[0_18px_60px_rgba(0,0,0,0.35)] sm:px-8 sm:py-8">
+          <div className="text-4xl font-black tracking-tight text-[#d8b46a] sm:text-5xl">
+            1000 · Тысяча
+          </div>
+          <p className="mt-2 text-sm text-[#a3b9ae] sm:text-base">
+            Локальная игра с двумя ботами. Без сервера и регистрации
+          </p>
+        </header>
+
+        {savedGame && onContinue && (
+          <section className="mt-4 rounded-2xl border border-[#d8b46a]/35 bg-[#0b2018]/90 p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-[#d8b46a]">
+                  Продолжить партию
+                </h2>
+                <p className="mt-1 text-sm text-[#e7efe9]">
+                  {savedGame.nickname} · раунд {savedGame.round}
+                </p>
+                <p className="mt-1 text-xs text-[#a3b9ae]">
+                  {savedGame.scores
+                    .map((entry) => `${entry.name}: ${entry.score}`)
+                    .join(' · ')}
+                </p>
+              </div>
+              <div className="flex flex-col items-stretch gap-2 sm:items-end">
+                <button
+                  type="button"
+                  onClick={onContinue}
+                  className="rounded-xl border border-[#d8b46a]/60 bg-[#d8b46a] px-4 py-2 text-sm font-bold text-[#12241b] transition hover:bg-[#e5c67f]"
+                >
+                  Продолжить
+                </button>
+                {onDeleteSaved && (
+                  <button
+                    type="button"
+                    onClick={onDeleteSaved}
+                    className="rounded-xl border border-[#476b59] px-3 py-1.5 text-xs font-semibold text-[#a3b9ae] transition hover:border-[#d8b46a]/50 hover:text-[#d8b46a]"
+                  >
+                    Удалить сохранение
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        <section className="mt-4 rounded-2xl border border-[#d8b46a]/20 bg-[#071711]/85 p-4 sm:p-6">
+          <label className="block">
+            <span className="mb-1.5 block text-sm font-semibold text-[#e7efe9]">
+              Ваше имя
+            </span>
+            <input
+              type="text"
+              value={name}
+              maxLength={MAX_NAME_LENGTH}
+              onChange={(event) => handleNameChange(event.target.value)}
+              placeholder={DEFAULT_NAME}
+              autoComplete="off"
+              className="w-full rounded-xl border border-[#2b4a3c] bg-[#0b1c15] px-3 py-2.5 text-base text-[#f1f6f2] outline-none transition placeholder:text-[#6f8679] focus:border-[#d8b46a]/70 focus:ring-2 focus:ring-[#d8b46a]/20"
+            />
+            <span className="mt-1 block text-[11px] text-[#7f9789]">
+              До {MAX_NAME_LENGTH} символов. По умолчанию — «{DEFAULT_NAME}».
+            </span>
+          </label>
+
+          <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
+            <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#a3b9ae]">
+              Правила партии
+            </h2>
+            <GameRulesForm rules={rules} onChange={setRules} showPresets />
+          </div>
+        </section>
+
+        <div className="sticky bottom-0 z-10 -mx-4 mt-4 border-t border-[#d8b46a]/25 bg-[#050d0a]/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border sm:px-5">
+          <button
+            type="button"
+            onClick={handleStart}
+            className="w-full rounded-xl bg-[#d8b46a] px-4 py-3 text-base font-black text-[#12241b] shadow-[0_10px_30px_rgba(216,180,106,0.18)] transition hover:bg-[#e5c67f] active:translate-y-px"
+          >
+            Начать партию
+          </button>
+
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-[#8ba396]">
+            <span>3 игрока: вы и два бота</span>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="font-semibold text-[#a3b9ae] underline decoration-[#d8b46a]/40 underline-offset-2 transition hover:text-[#d8b46a]"
+            >
+              Сбросить настройки
+            </button>
+          </div>
+          <p className="mt-1 text-center text-[11px] text-[#6f8679]">
+            Прогресс сохраняется в браузере
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}
