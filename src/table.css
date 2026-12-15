@@ -1850,9 +1850,17 @@
    счёт и история уходят в кнопку «Счёт». */
 @media (max-width: 1359px), (max-height: 779px) {
   .tt-root {
-    height: auto;
-    min-height: 100vh;
-    overflow: auto;
+    /* На узких экранах стол прокручивается внутри, а рука и шапка
+       остаются на месте: иначе рука уезжает за нижний край экрана. */
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .tt-stage {
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .tt-topbar {
@@ -2132,6 +2140,27 @@
   .tt-hand-card {
     width: 66px;
     height: 96px;
+  }
+
+  /* На узком экране все карты руки должны помещаться без горизонтальной
+     прокрутки: они равномерно сжимаются, но остаются читаемыми. */
+  .tt-hand {
+    gap: 3px;
+  }
+
+  .tt-hand-card {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    max-width: 66px;
+  }
+
+  .tt-hand-card .tt-big-suit {
+    font-size: 6.5vw;
+  }
+
+  .tt-hand-card .tt-pt {
+    display: none;
   }
 
   .tt-hand-card .tt-corner b {

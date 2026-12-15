@@ -35,7 +35,7 @@ Pages. Каждая задача оформлена отдельным файл�
 | 05 | [05-app-integration.md](./05-app-integration.md) | `[x] done` | 04 |
 | 06 | [06-autosave.md](./06-autosave.md) | `[x] done` | 05 |
 | 07 | [07-github-pages.md](./07-github-pages.md) | `[x] done` | 05 |
-| 08 | [08-qa.md](./08-qa.md) | `[ ] todo` | 06, 07 |
+| 08 | [08-qa.md](./08-qa.md) | `[x] done` | 06, 07 |
 | 09 | [09-optional-polish.md](./09-optional-polish.md) | `[ ] backlog` | 08 |
 
 Задачи 03 и 02 можно выполнять параллельно после 01/00, но проще идти по

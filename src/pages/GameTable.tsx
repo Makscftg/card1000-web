@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
 import GameRulesForm from '../components/GameRulesForm'
 import { normalizeRules, type GameRules } from '../types/gameRules'
+import { getValidCards } from '../engine/trick'
 import type { Card, CardInTrick, GameState, PlayerState } from '../engine/types'
 import type { LocalGameActions, RoundMark, ScoreHistoryEntry } from '../local/types'
 import '../table.css'
@@ -388,6 +389,13 @@ export default function GameTable({
   const lastTrickWinnerId = showLastTrick
     ? gameState.tricks[gameState.tricks.length - 1]?.winnerId
     : null
+
+  // Какие карты разрешены в текущей взятке: масть хода, при её отсутствии —
+  // козырь. Движок проверяет это же правило, поэтому невалидные карты
+  // блокируем в руке, чтобы не показывать ошибку «Invalid play».
+  const legalTrickCards = gameState.phase === 'trick_playing' && isCurrentPlayer
+    ? getValidCards(currentPlayer?.hand || [], gameState.currentTrick, gameState.trumpSuit)
+    : []
 
   const trickPoints = gameState.currentTrick.reduce((sum: number, x: any) => sum + (x.card?.value || 0), 0)
   const barrelLimit = gameState.rules?.barrelAttempts ?? 3
@@ -1048,15 +1056,19 @@ export default function GameTable({
             const assigned = Object.values(giveAssignments).some((c: any) => sameCard(c, card))
             const pending = sameCard(pendingGiveCard, card)
             const inGivePhase = gameState.phase === 'give_cards' && isCurrentPlayer
+            const inTrickPhase = gameState.phase === 'trick_playing' && isCurrentPlayer
+            const legalInTrick = !inTrickPhase || legalTrickCards.some((c) => sameCard(c, card))
             const playable = isCurrentPlayer &&
-              (gameState.phase === 'give_cards' || gameState.phase === 'trick_playing')
+              (gameState.phase === 'give_cards' || (inTrickPhase && legalInTrick))
             const suitStart = index > 0 && visibleHand[index - 1].suit !== card.suit
             return (
               <button
                 key={index}
                 data-hand-card={`${card.rank}${card.suit}`}
                 data-assigned={assigned ? '1' : '0'}
+                data-legal={inTrickPhase ? (legalInTrick ? '1' : '0') : undefined}
                 disabled={!playable}
+                title={inTrickPhase && !legalInTrick ? 'Нужно ходить в масть (или козырь), если они есть' : undefined}
                 className={[
                   'tt-card',
                   'tt-hand-card',
