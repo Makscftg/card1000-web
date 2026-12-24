@@ -6,7 +6,7 @@
  */
 import { Card, GameState, PlayerState } from './types';
 import { playCard, clearReplayEvents } from './game-engine';
-import { unseenCards, CardPolicy } from './simulation';
+import { simulationPoints, unseenCards, CardPolicy } from './simulation';
 
 export interface BidSimOptions {
   samples?: number;
@@ -42,7 +42,8 @@ function playAsBidder(
   bid: number,
   discard: (hand: Card[]) => Card[],
   policy: CardPolicy,
-  rng: () => number
+  rng: () => number,
+  sample: number
 ): number {
   const pool = shuffle(unseenCards(state, me.id), rng);
   const talon = pool.slice(0, 3);
@@ -72,7 +73,7 @@ function playAsBidder(
 
   const base: GameState = {
     ...state,
-    id: `bid_sim_${Math.random().toString(36).slice(2, 8)}`,
+    id: `bid_sim_${sample}`,
     phase: 'trick_playing' as any,
     players: state.players.map((p) =>
       p.id === me.id
@@ -91,20 +92,14 @@ function playAsBidder(
 
   let current = base;
   let guard = 0;
-  let myPoints = 0;
   while (current.phase === 'trick_playing' && guard++ < 40) {
     const player = current.players[current.currentPlayerIndex];
     const card = policy(current, player);
     if (!card) break;
-    const before = current.tricks.length;
     current = playCard(current, player.id, card);
-    if (current.tricks.length > before) {
-      const trick = current.tricks[current.tricks.length - 1];
-      if (trick.winnerId === me.id) myPoints += trick.points;
-    }
   }
   clearReplayEvents(current.id);
-  return myPoints;
+  return simulationPoints([], current.logs, me.id);
 }
 
 /**
@@ -119,10 +114,19 @@ export function estimateBidMakeChance(
 ): number {
   const samples = Math.max(1, options.samples ?? 24);
   const rng = options.rng ?? bidRandom;
+  const realRandom = Math.random;
   let made = 0;
-  for (let i = 0; i < samples; i++) {
-    const points = playAsBidder(state, me, bid, discard, options.policy, rng);
-    if (points >= bid) made++;
+  try {
+    // Прокрутки синхронные: изолируем автоматическое перемешивание
+    // следующей раздачи от реального потока случайных чисел партии.
+    let seed = 1;
+    Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
+    for (let i = 0; i < samples; i++) {
+      const points = playAsBidder(state, me, bid, discard, options.policy, rng, i);
+      if (points >= bid) made++;
+    }
+  } finally {
+    Math.random = realRandom;
   }
   return made / samples;
 }

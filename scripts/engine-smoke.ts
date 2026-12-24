@@ -8,7 +8,10 @@ import {
   passBid,
 } from '../src/engine/game-engine'
 import { GamePhase } from '../src/engine/types'
-import type { GameState } from '../src/engine/types'
+import type { Card, GameState, Trick } from '../src/engine/types'
+import { simulationPoints } from '../src/engine/simulation'
+import { estimateBidMakeChance } from '../src/engine/bid-simulation'
+import { chooseBid, chooseDiscard, heuristicCard } from '../src/engine/strategy'
 
 const PLAYERS = [
   { id: 'p0', nickname: 'Player 0' },
@@ -80,10 +83,92 @@ function testAllPassForcesDealer(): void {
   )
 }
 
+function testSimulationPointsLastTrick(): void {
+  console.log('simulation: last trick counted after new deal')
+  const first: Trick = { cards: [], winnerId: 'p0', points: 10 }
+  const last: Trick = {
+    cards: [],
+    winnerId: 'p1',
+    points: 15,
+    marriageBonusOwnerId: 'p0',
+    marriagePoints: 40,
+  }
+  const logs = [
+    { action: 'FINISH_TRICK', data: { trick: last } },
+    { action: 'DEAL' },
+  ] as unknown as GameState['logs']
+
+  check(
+    'initial tricks plus last trick from logs',
+    simulationPoints(Array(7).fill(first), logs, 'p0') === 110,
+    String(simulationPoints(Array(7).fill(first), logs, 'p0'))
+  )
+  check(
+    'last trick winner counted from logs',
+    simulationPoints([], logs, 'p1') === 15,
+    String(simulationPoints([], logs, 'p1'))
+  )
+}
+
+function testBidSimulationAndDarkBid(): void {
+  console.log('strategy: bid simulation RNG isolation and dark bid')
+  const state = startGame(createGameState('smoke-bid', PLAYERS, {}))
+  const originalRandom = Math.random
+  let seed = 1
+  const rng = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32
+  let calls = 0
+  try {
+    Math.random = () => {
+      calls++
+      return rng()
+    }
+    estimateBidMakeChance(
+      state,
+      state.players[0],
+      100,
+      (hand) => chooseDiscard(hand, null, 2),
+      { samples: 24, policy: heuristicCard, rng }
+    )
+  } finally {
+    Math.random = originalRandom
+  }
+  check('estimateBidMakeChance does not use global Math.random', calls === 0, String(calls))
+
+  const dark = createGameState('smoke-dark', PLAYERS, {})
+  dark.phase = GamePhase.BIDDING
+  dark.bid = 0
+  dark.players[0].score = -200
+  const strong: Card[] = [
+    { suit: 'hearts', rank: 'A', value: 11 },
+    { suit: 'diamonds', rank: 'A', value: 11 },
+    { suit: 'clubs', rank: 'A', value: 11 },
+    { suit: 'spades', rank: 'A', value: 11 },
+    { suit: 'hearts', rank: '10', value: 10 },
+    { suit: 'diamonds', rank: '10', value: 10 },
+    { suit: 'clubs', rank: '10', value: 10 },
+    { suit: 'spades', rank: '10', value: 10 },
+  ]
+  const weak: Card[] = [
+    { suit: 'hearts', rank: '9', value: 0 },
+    { suit: 'diamonds', rank: '9', value: 0 },
+    { suit: 'clubs', rank: '9', value: 0 },
+    { suit: 'spades', rank: 'J', value: 2 },
+    { suit: 'hearts', rank: 'J', value: 2 },
+    { suit: 'diamonds', rank: 'J', value: 2 },
+    { suit: 'clubs', rank: 'Q', value: 3 },
+  ]
+  dark.players[0].hand = strong
+  check('dark bid 100 with a strong hand', chooseBid(dark, dark.players[0]) === 100, String(chooseBid(dark, dark.players[0])))
+  dark.players[0].hand = weak
+  check('pass with a weak hand at score <= -120', chooseBid(dark, dark.players[0]) === null, String(chooseBid(dark, dark.players[0])))
+}
+
 function main(): void {
   try {
     testDeal()
     testAllPassForcesDealer()
+    testSimulationPointsLastTrick()
+    testBidSimulationAndDarkBid()
   } catch (error) {
     failures++
     console.error('Unexpected error:', error)
