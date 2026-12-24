@@ -6,6 +6,8 @@ import {
   createGameState,
   startGame,
   passBid,
+  takeTalon,
+  requestTalonRedeal,
 } from '../src/engine/game-engine'
 import { GamePhase } from '../src/engine/types'
 import type { Card, GameState, Trick } from '../src/engine/types'
@@ -163,12 +165,80 @@ function testBidSimulationAndDarkBid(): void {
   check('pass with a weak hand at score <= -120', chooseBid(dark, dark.players[0]) === null, String(chooseBid(dark, dark.players[0])))
 }
 
+function testRedealNotificationData(): void {
+  console.log('redeal logs: requester, reason and cards for notifications')
+
+  // Пересдача по требованию из-за пустого прикупа.
+  const base = createGameState('smoke-redeal-talon', PLAYERS, {
+    dealerOpensAt100: true,
+    redealTalonUnder5: true,
+  })
+  base.dealerIndex = 0
+  let state: GameState = startGame(base)
+  while (state.phase === GamePhase.BIDDING) {
+    state = passBid(state, state.players[state.currentPlayerIndex].id)
+  }
+  check('talon_open reached', state.phase === GamePhase.TALON_OPEN, state.phase)
+  const bidderId = state.bidderId
+  check('bidder exists', !!bidderId, String(bidderId))
+  state = takeTalon(state, bidderId as string)
+  const talonSnapshot = [...(state.talonCards || [])]
+  check(
+    'talon cards kept after taking',
+    talonSnapshot.length === 3,
+    String(talonSnapshot.length)
+  )
+  state = { ...state, talonPoints: 3 }
+  state = requestTalonRedeal(state, bidderId as string)
+  const talonLog = state.logs.find((entry) => entry.action === 'REDEAL_TALON')
+  const talonData = talonLog?.data as any
+  check('REDEAL_TALON logged', !!talonLog)
+  check(
+    'REDEAL_TALON has requester and is manual',
+    talonData?.requesterId === bidderId && talonData?.automatic === false,
+    JSON.stringify(talonData)
+  )
+  check(
+    'REDEAL_TALON carries talon cards',
+    talonData?.cardsKind === 'talon' &&
+      JSON.stringify(talonData?.cards) === JSON.stringify(talonSnapshot),
+    JSON.stringify(talonData)
+  )
+  check(
+    'talonCards cleared for the new deal',
+    state.talonCards === undefined,
+    JSON.stringify(state.talonCards)
+  )
+
+  // Автоматическая пересдача: ищем любую раздачу с пересдачей.
+  let autoLog: GameState['logs'][number] | undefined
+  for (let i = 0; i < 120 && !autoLog; i++) {
+    const game = startGame(
+      createGameState(`smoke-redeal-auto-${i}`, PLAYERS, { dealerOpensAt100: true })
+    )
+    autoLog = game.logs.find((entry) => entry.action === 'AUTOMATIC_REDEAL')
+  }
+  const autoData = autoLog?.data as any
+  check('AUTOMATIC_REDEAL logged', !!autoLog)
+  check(
+    'AUTOMATIC_REDEAL has reason, requester and hand cards',
+    autoData?.automatic === true &&
+      typeof autoData?.reason === 'string' &&
+      typeof autoData?.requesterId === 'string' &&
+      autoData?.cardsKind === 'hand' &&
+      Array.isArray(autoData?.cards) &&
+      autoData.cards.length === 7,
+    JSON.stringify(autoData)
+  )
+}
+
 function main(): void {
   try {
     testDeal()
     testAllPassForcesDealer()
     testSimulationPointsLastTrick()
     testBidSimulationAndDarkBid()
+    testRedealNotificationData()
   } catch (error) {
     failures++
     console.error('Unexpected error:', error)

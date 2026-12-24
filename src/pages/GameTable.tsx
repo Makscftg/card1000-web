@@ -5,6 +5,17 @@ import { normalizeRules, type GameRules } from '../types/gameRules'
 import { getValidCards } from '../engine/trick'
 import type { Card, CardInTrick, GameState, PlayerState } from '../engine/types'
 import type { LocalGameActions, RoundMark, ScoreHistoryEntry } from '../local/types'
+import { isBotId } from '../local/botTurn'
+import {
+  REDEAL_AUTO_HIDE_MS,
+  REDEAL_NOTIFICATION_OPTIONS,
+  buildRedealNotice,
+  isRedealLogEntry,
+  readRedealNotificationMode,
+  writeRedealNotificationMode,
+  type RedealNotice,
+  type RedealNotificationMode,
+} from '../local/redealNotifications'
 import '../table.css'
 
 interface GameTableProps {
@@ -16,6 +27,7 @@ interface GameTableProps {
   setScoreHistory: Dispatch<SetStateAction<ScoreHistoryEntry[]>>
   error?: string | null
   onDismissError: () => void
+  initialLogCount?: number
 }
 
 const MARRIAGE_POINTS = {
@@ -75,8 +87,103 @@ export default function GameTable({
   setScoreHistory,
   error,
   onDismissError,
+  initialLogCount = 0,
 }: GameTableProps) {
   const [drawer, setDrawer] = useState<'score' | 'rules' | null>(null)
+
+  const [redealNotifyMode, setRedealNotifyMode] = useState<RedealNotificationMode>(() =>
+    readRedealNotificationMode(meId)
+  )
+  const [redealNotices, setRedealNotices] = useState<RedealNotice[]>([])
+  const seenLogsRef = useRef(initialLogCount)
+  const redealTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const redealNoticeSeqRef = useRef(0)
+
+  const changeRedealNotifyMode = (mode: RedealNotificationMode) => {
+    setRedealNotifyMode(mode)
+    writeRedealNotificationMode(meId, mode)
+  }
+
+  const dismissRedealNotice = (id: string) => {
+    const timer = redealTimersRef.current.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      redealTimersRef.current.delete(id)
+    }
+    setRedealNotices(prev => prev.filter(notice => notice.id !== id))
+  }
+
+  // Следим за новыми записями журнала о пересдачах и показываем уведомления
+  // только игроку-человеку (ботам они не нужны).
+  useEffect(() => {
+    const logs = gameState.logs || []
+    if (seenLogsRef.current > logs.length) seenLogsRef.current = 0
+    if (seenLogsRef.current === logs.length) return
+
+    const startIndex = seenLogsRef.current
+    const fresh = logs.slice(startIndex)
+    seenLogsRef.current = logs.length
+
+    if (isBotId(meId) || redealNotifyMode === 'off') return
+
+    const created: RedealNotice[] = []
+    fresh.forEach((entry, index) => {
+      if (!isRedealLogEntry(entry)) return
+      redealNoticeSeqRef.current += 1
+      const notice = buildRedealNotice(
+        entry,
+        gameState.players,
+        `${startIndex + index}-${entry.timestamp}-${redealNoticeSeqRef.current}`
+      )
+      if (notice) created.push(notice)
+    })
+    if (created.length > 0) {
+      setRedealNotices(prev => [...prev, ...created].slice(-3))
+    }
+  }, [
+    gameState.logs.length,
+    gameState.updatedAt,
+    gameState.players,
+    meId,
+    redealNotifyMode,
+  ])
+
+  // Режим «не показывать» сразу убирает уже открытые уведомления.
+  useEffect(() => {
+    if (redealNotifyMode === 'off') setRedealNotices([])
+  }, [redealNotifyMode])
+
+  // Автоскрытие через 2 секунды; в ручном режиме уведомление живёт до «Закрыть».
+  useEffect(() => {
+    const timers = redealTimersRef.current
+    const activeIds = new Set(redealNotices.map(notice => notice.id))
+    for (const [id, timer] of timers) {
+      if (!activeIds.has(id)) {
+        clearTimeout(timer)
+        timers.delete(id)
+      }
+    }
+
+    if (redealNotifyMode !== 'auto') {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+      return
+    }
+
+    for (const notice of redealNotices) {
+      if (timers.has(notice.id)) continue
+      const timer = setTimeout(() => {
+        timers.delete(notice.id)
+        setRedealNotices(prev => prev.filter(item => item.id !== notice.id))
+      }, REDEAL_AUTO_HIDE_MS)
+      timers.set(notice.id, timer)
+    }
+  }, [redealNotices, redealNotifyMode])
+
+  useEffect(() => () => {
+    for (const timer of redealTimersRef.current.values()) clearTimeout(timer)
+    redealTimersRef.current.clear()
+  }, [])
 
   const [giveAssignments, setGiveAssignments] = useState<Record<string, Card>>({})
   const [pendingGiveCard, setPendingGiveCard] = useState<Card | null>(null)
@@ -924,6 +1031,46 @@ export default function GameTable({
           </button>
         </div>
       )}
+      {!isBotId(meId) && redealNotifyMode !== 'off' && redealNotices.length > 0 && (
+        <div className="tt-redeal-toasts" role="status" aria-live="polite">
+          {redealNotices.map(notice => (
+            <div className="tt-redeal-toast" key={notice.id} data-redeal-notice={notice.id}>
+              <div className="tt-redeal-head">
+                <div className="tt-redeal-title">Пересдача</div>
+                <button
+                  type="button"
+                  className="tt-redeal-close"
+                  onClick={() => dismissRedealNotice(notice.id)}
+                  aria-label="Закрыть уведомление"
+                  title="Закрыть"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="tt-redeal-line">
+                <b>{notice.automatic ? 'Игрок' : 'Попросил'}:</b> {notice.requesterName}
+              </div>
+              <div className="tt-redeal-line">
+                <b>Причина:</b> {notice.reason}
+              </div>
+              {notice.cards.length > 0 && (
+                <>
+                  <div className="tt-redeal-cards-label">
+                    {notice.cardsKind === 'talon' ? 'Прикуп' : 'Рука игрока'}
+                  </div>
+                  <div className="tt-redeal-cards">
+                    {notice.cards.map((card, index) => (
+                      <div className="tt-redeal-card-wrap" key={`${card.suit}-${card.rank}-${index}`}>
+                        {cardView(card, 'tt-redeal-card')}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
       <header className="tt-topbar">
         <div className="tt-brand">
           <div className="tt-brand-mark">1000</div>
@@ -1116,6 +1263,34 @@ export default function GameTable({
               </>
             ) : (
               <>
+                <div className="tt-redeal-pref">
+                  <label className="tt-redeal-pref-label" htmlFor="tt-redeal-notify-mode">
+                    Уведомления о пересдаче
+                  </label>
+                  <select
+                    id="tt-redeal-notify-mode"
+                    className="tt-select tt-redeal-pref-select"
+                    value={redealNotifyMode}
+                    onChange={e => {
+                      const value = e.target.value
+                      if (
+                        value === 'off' ||
+                        value === 'auto' ||
+                        value === 'manual'
+                      ) {
+                        changeRedealNotifyMode(value)
+                      }
+                    }}
+                  >
+                    {REDEAL_NOTIFICATION_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  <p className="tt-redeal-pref-hint">
+                    Показывает, кто попросил пересдачу, почему и какие карты к этому привели.
+                    Настройка только для вас: боты уведомлений не получают.
+                  </p>
+                </div>
                 <p className="tt-drawer-lead">
                   Правила текущей партии. Изменить их можно только перед стартом — на экране настроек.
                 </p>

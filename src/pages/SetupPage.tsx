@@ -5,6 +5,13 @@ import {
   normalizeRules,
   type GameRules,
 } from '../types/gameRules'
+import { HUMAN_ID } from '../local/types'
+import {
+  REDEAL_NOTIFICATION_OPTIONS,
+  readRedealNotificationMode,
+  writeRedealNotificationMode,
+  type RedealNotificationMode,
+} from '../local/redealNotifications'
 
 const NAME_STORAGE_KEY = 'card1000:playerName'
 const RULES_STORAGE_KEY = 'card1000:rules'
@@ -83,6 +90,14 @@ export default function SetupPage({
     if (initialRules) return normalizeRules(initialRules)
     return readStoredRules() ?? { ...DEFAULT_GAME_RULES }
   })
+  const [redealNotifications, setRedealNotifications] = useState<RedealNotificationMode>(() =>
+    readRedealNotificationMode(HUMAN_ID)
+  )
+
+  const handleRedealNotificationsChange = (mode: RedealNotificationMode) => {
+    setRedealNotifications(mode)
+    writeRedealNotificationMode(HUMAN_ID, mode)
+  }
 
   useEffect(() => {
     persistName(name)
@@ -175,6 +190,31 @@ export default function SetupPage({
               До {MAX_NAME_LENGTH} символов. По умолчанию — «{DEFAULT_NAME}».
             </span>
           </label>
+
+          <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#e7efe9]">
+                Уведомления о пересдаче
+              </span>
+              <select
+                value={redealNotifications}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (value === 'off' || value === 'auto' || value === 'manual') {
+                    handleRedealNotificationsChange(value)
+                  }
+                }}
+                className="w-full rounded-xl border border-[#2b4a3c] bg-[#0b1c15] px-3 py-2.5 text-base text-[#f1f6f2] outline-none transition focus:border-[#d8b46a]/70 focus:ring-2 focus:ring-[#d8b46a]/20"
+              >
+                {REDEAL_NOTIFICATION_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[11px] text-[#7f9789]">
+                Кто попросил пересдачу, почему и какие карты к этому привели. Выбор сохраняется за вами; боты уведомлений не получают.
+              </span>
+            </label>
+          </div>
 
           <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
             <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-[#a3b9ae]">

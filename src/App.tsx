@@ -26,6 +26,9 @@ function GameScreen({
   onExit: () => void
 }) {
   const game = useLocalGame(session, session.resume)
+  const [initialLogCount] = useState(() =>
+    session.resume ? session.resume.state.logs.length : 0
+  )
 
   const handleExit = () => {
     if (game.state.status !== 'finished') {
@@ -47,6 +50,7 @@ function GameScreen({
       setScoreHistory={game.setScoreHistory}
       error={game.lastError}
       onDismissError={game.clearError}
+      initialLogCount={initialLogCount}
     />
   )
 }

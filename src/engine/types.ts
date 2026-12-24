@@ -170,6 +170,28 @@ export interface GameLogEntry {
   description: string; // Human-readable description
 }
 
+/** Причина пересдачи (используется в уведомлениях игрокам). */
+export type RedealReason =
+  | 'four_nines'
+  | 'low_hand'
+  | 'four_nines_after_discard'
+  | 'talon_under_5';
+
+/**
+ * Данные в логе о пересдаче: кто стал причиной, почему и какие карты
+ * (рука или прикуп) к этому привели.
+ */
+export interface RedealLogData {
+  reason: RedealReason;
+  automatic: boolean;
+  requesterId?: string;
+  cards?: Card[];
+  cardsKind?: 'hand' | 'talon';
+  handPoints?: number;
+  talonPoints?: number;
+  attempt?: number;
+}
+
 // Main game state
 export interface GameState {
   id: string;
@@ -188,6 +210,7 @@ export interface GameState {
   currentTrick: CardInTrick[]; // Current trick (up to 3 cards)
   talon: Card[];           // Talon (3 cards)
   talonPoints?: number;    // Очки прикупа (для правила пересдачи при <5)
+  talonCards?: Card[];     // Карты взятого прикупа (для уведомления о пересдаче)
   discard: Card[];         // Cards discarded to opponents
   roundNumber: number;
   goldenKon: boolean;      // Golden kon (last 3 rounds)

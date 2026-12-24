@@ -3,8 +3,8 @@
 // Full implementation with all rules
 // ============================================
 
-import { GameState, GamePhase, PlayerState, RuleSet, GameLogEntry, AnyGameAction, Suit, BidRoundAction } from './types';
-import { createShuffledDeck, dealCards, sortHand, removeCardFromHand, hasFourNines, hasLessThan14Points, hasMarriage } from './deck';
+import { GameState, GamePhase, PlayerState, RuleSet, GameLogEntry, AnyGameAction, Suit, BidRoundAction, Card } from './types';
+import { createShuffledDeck, dealCards, sortHand, removeCardFromHand, hasFourNines, hasLessThan14Points, hasMarriage, calculateHandPoints } from './deck';
 import { determineTrickWinner, calculateTrickPoints, canPlayCard, isValidBid, getNextPlayerIndex, isGameOver, getValidCards, getMarriagePoints } from './trick';
 
 /** Очки тузового марьяжа (начисляются один раз за раунд). */
@@ -250,6 +250,7 @@ function resetForNewDeal(state: GameState): void {
   state.discard = [];
   state.talon = [];
   state.talonPoints = undefined;
+  state.talonCards = undefined;
 }
 
 /** Одна раздача: тасуем колоду и раздаём 7 карт каждому + 3 в прикуп. */
@@ -267,6 +268,8 @@ function dealOnce(state: GameState): void {
   });
 
   state.talon = talon;
+  state.talonPoints = undefined;
+  state.talonCards = undefined;
   state.currentPlayerIndex = getNextPlayerIndex(state.dealerIndex, state.players.length);
 
   addLog(state, {
@@ -277,15 +280,36 @@ function dealOnce(state: GameState): void {
   });
 }
 
+type AutoRedealCheck = {
+  reason: 'four_nines' | 'low_hand';
+  playerId: string;
+  cards: Card[];
+  handPoints: number;
+};
+
 /** Нужна ли автоматическая пересдача после раздачи (по включённым правилам). */
-function autoRedealReason(state: GameState): { reason: string; playerId: string } | null {
+function autoRedealReason(state: GameState): AutoRedealCheck | null {
   if (state.rules.redealFourNines) {
     const player = state.players.find((p) => hasFourNines(p.hand));
-    if (player) return { reason: 'four nines', playerId: player.id };
+    if (player) {
+      return {
+        reason: 'four_nines',
+        playerId: player.id,
+        cards: [...player.hand],
+        handPoints: calculateHandPoints(player.hand),
+      };
+    }
   }
   if (state.rules.redealLowHand) {
     const player = state.players.find((p) => hasLessThan14Points(p.hand));
-    if (player) return { reason: 'less than 14 points', playerId: player.id };
+    if (player) {
+      return {
+        reason: 'low_hand',
+        playerId: player.id,
+        cards: [...player.hand],
+        handPoints: calculateHandPoints(player.hand),
+      };
+    }
   }
   return null;
 }
@@ -305,7 +329,15 @@ function dealWithRedeals(state: GameState): number {
     addLog(state, {
       playerId: check.playerId,
       action: 'AUTOMATIC_REDEAL',
-      data: { reason: check.reason, attempt: redeals },
+      data: {
+        reason: check.reason,
+        automatic: true,
+        requesterId: check.playerId,
+        cards: check.cards,
+        cardsKind: 'hand',
+        handPoints: check.handPoints,
+        attempt: redeals,
+      },
       description: `Automatic redeal: ${check.reason}`,
     });
   }
@@ -586,19 +618,21 @@ export function takeTalon(gameState: GameState, playerId: string): GameState {
   const player = gameState.players[playerIndex];
   
   const newState = { ...gameState };
+  const takenTalon = [...newState.talon];
 
-  // Очки прикупа запоминаем ДО того, как карты уйдут в руку:
-  // по ним решается право на пересдачу при прикупе меньше 5.
-  newState.talonPoints = newState.talon.reduce((sum, card) => sum + card.value, 0);
+  // Очки и карты прикупа запоминаем ДО того, как карты уйдут в руку:
+  // по ним решается право на пересдачу и строится уведомление при пересдаче.
+  newState.talonPoints = takenTalon.reduce((sum, card) => sum + card.value, 0);
+  newState.talonCards = takenTalon;
   
   // Add talon cards to player's hand
-  player.hand = sortHand([...player.hand, ...newState.talon]);
+  player.hand = sortHand([...player.hand, ...takenTalon]);
   newState.talon = [];
   
   addLog(newState, {
     playerId,
     action: 'TAKE_TALON',
-    data: { cards: newState.talon.length, points: newState.talonPoints },
+    data: { cards: takenTalon.length, points: newState.talonPoints },
     description: `Player ${player.nickname} took the talon`
   });
   
@@ -675,7 +709,14 @@ export function giveCards(
       addLog(newState, {
         playerId: playerWithNines.id,
         action: 'REDEAL_AFTER_DISCARD',
-        data: { reason: 'four nines after discard' },
+        data: {
+          reason: 'four_nines_after_discard',
+          automatic: true,
+          requesterId: playerWithNines.id,
+          cards: [...playerWithNines.hand],
+          cardsKind: 'hand',
+          handPoints: calculateHandPoints(playerWithNines.hand),
+        },
         description: `Redeal: ${playerWithNines.nickname} has four nines after the discard`
       });
       resetForNewDeal(newState);
@@ -718,7 +759,14 @@ export function requestTalonRedeal(gameState: GameState, playerId: string): Game
   addLog(newState, {
     playerId,
     action: 'REDEAL_TALON',
-    data: { talonPoints: newState.talonPoints ?? null },
+    data: {
+      reason: 'talon_under_5',
+      automatic: false,
+      requesterId: playerId,
+      cards: [...(newState.talonCards ?? [])],
+      cardsKind: 'talon',
+      talonPoints: newState.talonPoints ?? null,
+    },
     description: `Player ${player?.nickname} requested a redeal: talon is too small`
   });
 

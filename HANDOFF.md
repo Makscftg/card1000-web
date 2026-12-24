@@ -49,8 +49,21 @@ public/.nojekyll   отключает Jekyll на Pages
 public/favicon.svg иконка вкладки
 ```
 
-Ключи `localStorage` для настроек: `card1000:playerName`, `card1000:rules`.
-Автосохранение партии — `card1000:save` (версия 1, обрезка `logs` до 200).
+Ключи `localStorage` для настроек: `card1000:playerName`, `card1000:rules`,
+`card1000:redealNotifications` (режим уведомлений о пересдаче по id игрока:
+`off` / `auto` / `manual`, по умолчанию `off`). Автосохранение партии —
+`card1000:save` (версия 1, обрезка `logs` до 200).
+
+Уведомления о пересдаче:
+`src/local/redealNotifications.ts` — режимы, хранение, `buildRedealNotice`.
+Движок пишет в логи `AUTOMATIC_REDEAL` / `REDEAL_AFTER_DISCARD` /
+`REDEAL_TALON` с `data`: `reason`, `automatic`, `requesterId`, `cards`,
+`cardsKind` (`hand`/`talon`), `handPoints`/`talonPoints`; взятую карту прикупа
+хранит `GameState.talonCards`. `GameTable` показывает уведомления только
+человеку (`!isBotId(meId)`), читает новые записи логов от
+`initialLogCount` (чтобы не показывать старые после загрузки сохранения),
+режим `auto` скрывает через 2 с, `manual` — по кнопке «Закрыть», `off` — как
+раньше. Выбор режима есть на экране настроек и в drawer «Правила».
 
 Ключевые API:
 
