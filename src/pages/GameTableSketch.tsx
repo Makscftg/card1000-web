@@ -1,0 +1,1617 @@
+import { useState, useEffect, useRef } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
+import GameRulesForm from '../components/GameRulesForm'
+import { normalizeRules, type GameRules } from '../types/gameRules'
+import { getValidCards } from '../engine/trick'
+import type { Card, CardInTrick, GameState, PlayerState } from '../engine/types'
+import type { LocalGameActions, RoundMark, ScoreHistoryEntry } from '../local/types'
+import { isBotId } from '../local/botTurn'
+import {
+  REDEAL_AUTO_HIDE_MS,
+  REDEAL_NOTIFICATION_OPTIONS,
+  buildRedealNotice,
+  isRedealLogEntry,
+  readRedealNotificationMode,
+  writeRedealNotificationMode,
+  type RedealNotice,
+  type RedealNotificationMode,
+} from '../local/redealNotifications'
+import { DESIGN_OPTIONS, isTableDesign, type TableDesign } from '../local/design'
+
+interface GameTableProps {
+  gameState: GameState
+  meId: string
+  actions: LocalGameActions
+  onExit: () => void
+  scoreHistory: ScoreHistoryEntry[]
+  setScoreHistory: Dispatch<SetStateAction<ScoreHistoryEntry[]>>
+  error?: string | null
+  onDismissError: () => void
+  initialLogCount?: number
+  design?: TableDesign
+  onDesignChange?: (design: TableDesign) => void
+}
+
+const MARRIAGE_POINTS = {
+  hearts: { notrump: 100, trump: 100 },
+  diamonds: { notrump: 80, trump: 80 },
+  clubs: { notrump: 60, trump: 60 },
+  spades: { notrump: 40, trump: 40 }
+} as const
+
+const PHASE_RU: Record<string, string> = {
+  waiting: 'Ожидание',
+  dealing: 'Раздача',
+  bidding: 'Торги',
+  talon_open: 'Прикуп',
+  give_cards: 'Снос',
+  declare_final_bid: 'Заказ',
+  trick_playing: 'Розыгрыш',
+  scoring: 'Подсчёт',
+  round_finished: 'Финал'
+}
+
+const SUIT_ORDER = ['hearts', 'diamonds', 'clubs', 'spades']
+const RANK_SORT: Record<string, number> = { '9': 0, 'J': 1, 'Q': 2, 'K': 3, '10': 4, 'A': 5 }
+
+const sortHandForDisplay = (hand: Card[], order: 'asc' | 'desc'): Card[] =>
+  [...hand].sort((a, b) => {
+    const suitDiff = SUIT_ORDER.indexOf(a.suit) - SUIT_ORDER.indexOf(b.suit)
+    if (suitDiff !== 0) return suitDiff
+    const rankDiff = (RANK_SORT[a.rank] ?? 0) - (RANK_SORT[b.rank] ?? 0)
+    return order === 'asc' ? rankDiff : -rankDiff
+  })
+
+const hasMarriage = (hand: Card[], suit: string): boolean => {
+  const suitCards = hand.filter((c) => c.suit === suit)
+  return suitCards.some((c: any) => c.rank === 'K') && suitCards.some((c: any) => c.rank === 'Q')
+}
+
+const sameCard = (a: Card | null | undefined, b: Card | null | undefined): boolean =>
+  !!a && !!b && a.rank === b.rank && a.suit === b.suit
+
+// Мини-бочка: контур + полоски, равные числу потраченных попыток (0..3).
+const barrelGlyph = (attempts: number, dim: boolean, key: number) => (
+  <svg key={key} className={`tt-rm-barrel ${dim ? 'is-dim' : ''}`} viewBox="0 0 10 12" aria-hidden="true">
+    <path d="M2 1 Q0 6 2 11 L8 11 Q10 6 8 1 Z" fill="rgba(197,139,255,.12)" stroke="currentColor" strokeWidth={1.2} />
+    {attempts >= 1 && <path d="M2.4 9.6 H7.6" stroke="currentColor" strokeWidth={1} />}
+    {attempts >= 2 && <path d="M1.9 7.2 H8.1" stroke="currentColor" strokeWidth={1} />}
+    {attempts >= 3 && <path d="M2.4 4.8 H7.6" stroke="currentColor" strokeWidth={1} />}
+  </svg>
+)
+
+export default function GameTableSketch({
+  gameState,
+  meId,
+  actions,
+  onExit,
+  scoreHistory,
+  setScoreHistory,
+  error,
+  onDismissError,
+  initialLogCount = 0,
+  design = 'modern',
+  onDesignChange,
+}: GameTableProps) {
+  const [drawer, setDrawer] = useState<'score' | 'rules' | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [uiScale, setUiScale] = useState(1)
+  const compactLayout = true
+
+  // Ширина руки в виртуальных px холста (390 в портрете / 844 в ландшафте):
+  // на холсте карты имеют фиксированный виртуальный размер, а хвост
+  // масштабируется через --tt-u, поэтому измеряем контейнер и делим на масштаб.
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const handRef = useRef<HTMLDivElement | null>(null)
+  const [handWidth, setHandWidth] = useState(0)
+  useEffect(() => {
+    const shell = shellRef.current
+    const hand = handRef.current
+    if (!shell || !hand) return
+    const measure = () => {
+      const landscape = typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-aspect-ratio: 4/3)').matches
+        : false
+      const baseW = landscape ? 844 : 390
+      const scale = shell.getBoundingClientRect().width / baseW
+      setUiScale(scale > 0 ? scale : 1)
+      setHandWidth(scale > 0 ? hand.clientWidth / scale : hand.clientWidth)
+    }
+    measure()
+    let ro: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure)
+      ro.observe(hand)
+      ro.observe(shell)
+    }
+    window.addEventListener('resize', measure)
+    window.addEventListener('orientationchange', measure)
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+      window.removeEventListener('orientationchange', measure)
+    }
+  }, [])
+
+  const [redealNotifyMode, setRedealNotifyMode] = useState<RedealNotificationMode>(() =>
+    readRedealNotificationMode(meId)
+  )
+  const [redealNotices, setRedealNotices] = useState<RedealNotice[]>([])
+  const seenLogsRef = useRef(initialLogCount)
+  const redealTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const redealNoticeSeqRef = useRef(0)
+
+  const changeRedealNotifyMode = (mode: RedealNotificationMode) => {
+    setRedealNotifyMode(mode)
+    writeRedealNotificationMode(meId, mode)
+  }
+
+  const dismissRedealNotice = (id: string) => {
+    const timer = redealTimersRef.current.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      redealTimersRef.current.delete(id)
+    }
+    setRedealNotices(prev => prev.filter(notice => notice.id !== id))
+  }
+
+  // Следим за новыми записями журнала о пересдачах и показываем уведомления
+  // только игроку-человеку (ботам они не нужны).
+  useEffect(() => {
+    const logs = gameState.logs || []
+    if (seenLogsRef.current > logs.length) seenLogsRef.current = 0
+    if (seenLogsRef.current === logs.length) return
+
+    const startIndex = seenLogsRef.current
+    const fresh = logs.slice(startIndex)
+    seenLogsRef.current = logs.length
+
+    if (isBotId(meId) || redealNotifyMode === 'off') return
+
+    const created: RedealNotice[] = []
+    fresh.forEach((entry, index) => {
+      if (!isRedealLogEntry(entry)) return
+      redealNoticeSeqRef.current += 1
+      const notice = buildRedealNotice(
+        entry,
+        gameState.players,
+        `${startIndex + index}-${entry.timestamp}-${redealNoticeSeqRef.current}`
+      )
+      if (notice) created.push(notice)
+    })
+    if (created.length > 0) {
+      setRedealNotices(prev => [...prev, ...created].slice(-3))
+    }
+  }, [
+    gameState.logs.length,
+    gameState.updatedAt,
+    gameState.players,
+    meId,
+    redealNotifyMode,
+  ])
+
+  // Режим «не показывать» сразу убирает уже открытые уведомления.
+  useEffect(() => {
+    if (redealNotifyMode === 'off') setRedealNotices([])
+  }, [redealNotifyMode])
+
+  // Автоскрытие через 2 секунды; в ручном режиме уведомление живёт до «Закрыть».
+  useEffect(() => {
+    const timers = redealTimersRef.current
+    const activeIds = new Set(redealNotices.map(notice => notice.id))
+    for (const [id, timer] of timers) {
+      if (!activeIds.has(id)) {
+        clearTimeout(timer)
+        timers.delete(id)
+      }
+    }
+
+    if (redealNotifyMode !== 'auto') {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+      return
+    }
+
+    for (const notice of redealNotices) {
+      if (timers.has(notice.id)) continue
+      const timer = setTimeout(() => {
+        timers.delete(notice.id)
+        setRedealNotices(prev => prev.filter(item => item.id !== notice.id))
+      }, REDEAL_AUTO_HIDE_MS)
+      timers.set(notice.id, timer)
+    }
+  }, [redealNotices, redealNotifyMode])
+
+  useEffect(() => () => {
+    for (const timer of redealTimersRef.current.values()) clearTimeout(timer)
+    redealTimersRef.current.clear()
+  }, [])
+
+  const [giveAssignments, setGiveAssignments] = useState<Record<string, Card>>({})
+  const [pendingGiveCard, setPendingGiveCard] = useState<Card | null>(null)
+
+  const [marriageMode, setMarriageMode] = useState<'auto' | 'manual'>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('marriageMode') : null
+    return saved === 'manual' ? 'manual' : 'auto'
+  })
+  const [queuedMarriage, setQueuedMarriage] = useState<string | null>(null)
+  const [handOrder, setHandOrder] = useState<'asc' | 'desc'>(() => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('handOrder') : null
+    return saved === 'desc' ? 'desc' : 'asc'
+  })
+  const declaredMarriagesRef = useRef<string[]>([])
+
+  const [finalBidAmount, setFinalBidAmount] = useState<number>(0)
+
+  const [showTrickEndDelay, setShowTrickEndDelay] = useState<boolean>(false)
+  const [lastCompletedTrick, setLastCompletedTrick] = useState<CardInTrick[]>([])
+  const previousTricksLengthRef = useRef<number>(0)
+  const trickEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const calculateMaxPossibleBid = (hand: Card[], trumpSuit: string | null): number => {
+    let marriagePoints = 0
+    const suits: ('hearts' | 'diamonds' | 'clubs' | 'spades')[] =
+      ['hearts', 'diamonds', 'clubs', 'spades']
+    for (const suit of suits) {
+      if (hasMarriage(hand, suit)) {
+        marriagePoints += MARRIAGE_POINTS[suit][suit === trumpSuit ? 'trump' : 'notrump']
+      }
+    }
+    // Тузовый марьяж тоже даёт право торговаться выше: 4 туза = +200.
+    const aceMarriageOn = gameState.rules?.aceMarriage && gameState.rules.aceMarriage !== 'off'
+    if (aceMarriageOn && hand.filter((c) => c.rank === 'A').length === 4) {
+      marriagePoints += 200
+    }
+    return 120 + marriagePoints
+  }
+
+  const generateValidBids = (currentBid: number, maxBid: number): number[] => {
+    const bids: number[] = []
+    const minBid = Math.max(100, currentBid)
+    for (let bid = minBid; bid <= maxBid; bid += 5) bids.push(bid)
+    return bids
+  }
+
+  const getValidBidAmounts = (): number[] => {
+    const currentBid = gameState.bid || 0
+    const minBid = Math.max(100, currentBid + 5)
+    const maxBid = currentPlayer ? calculateMaxPossibleBid(currentPlayer.hand, gameState.trumpSuit) : 200
+    return generateValidBids(minBid, Math.min(maxBid, 620))
+  }
+
+  // Черновик заказа синхронизируется с приходом нового состояния.
+  useEffect(() => {
+    setFinalBidAmount(gameState.bid > 0 ? gameState.bid : 100)
+  }, [gameState.bid])
+
+  // История раундов: в финале добавляем запись за последний сыгранный раунд.
+  useEffect(() => {
+    const round = gameState.roundNumber
+    if (round <= 0) return
+    const key = gameState.status === 'finished' ? round + 1 : round
+    const currentScores: Record<string, number> = {}
+    const currentMarks: Record<string, RoundMark> = {}
+    gameState.players.forEach(p => {
+      currentScores[p.id] = p.score
+      // Счётчик бочек = уже случившиеся скатывания + текущий заход.
+      // При падении на ноль движок обнуляет barrelSlides — иконки исчезают.
+      currentMarks[p.id] = {
+        barrels: (p.barrelSlides ?? 0) + (p.isOnBarrel ? 1 : 0),
+        barrelAttempts: p.barrelAttempts ?? 0,
+        onBarrel: !!p.isOnBarrel,
+        bolts: p.bolts ?? 0,
+        writeOffs: p.writeOffs ?? 0
+      }
+    })
+
+    setScoreHistory(prev => {
+      if (prev.some(entry => entry.roundNumber === key)) return prev
+      return [{
+        roundNumber: key,
+        scores: currentScores,
+        marks: currentMarks,
+        writeOffLimit: gameState.rules?.writeOffLimit ?? 0
+      }, ...prev].slice(0, 12)
+    })
+  }, [gameState?.roundNumber, gameState?.players, gameState?.status, setScoreHistory])
+
+  useEffect(() => {
+    previousTricksLengthRef.current = gameState.tricks.length
+  }, [gameState?.roundNumber])
+
+  const handlePlaceBid = (amount: number) => actions.placeBid(amount)
+
+  const handlePassBid = () => actions.passBid()
+
+  const handleTakeTalon = () => actions.takeTalon()
+
+  const handleGiveCards = () => {
+    const cardL = leftOpponent ? giveAssignments[leftOpponent.id] : undefined
+    const cardR = rightOpponent ? giveAssignments[rightOpponent.id] : undefined
+    if (!leftOpponent || !rightOpponent || !cardL || !cardR) return
+    actions.giveCards([cardL, cardR], [leftOpponent.id, rightOpponent.id])
+  }
+
+  const handleDeclareFinalBid = () => {
+    if (finalBidAmount >= (gameState.bid || 0)) {
+      actions.declareFinalBid(finalBidAmount)
+    }
+  }
+
+  const handleWriteOff = () => actions.writeOff()
+
+  const handleRequestRedeal = () => actions.requestTalonRedeal()
+
+  const handlePlayCard = (card: Card) => {
+    if (!isCurrentPlayer || gameState.phase !== 'trick_playing') return
+
+    const me = gameState.players.find(p => p.id === meId)
+    const leading = gameState.currentTrick.length === 0
+    const isMarriageCard = leading && (card.rank === 'K' || card.rank === 'Q')
+    const hasMarriageInHand = !!me && hasMarriage(me.hand, card.suit)
+    const marriageAllowed = gameState.rules?.marriageFromFirstTrick || (me?.tricksWon ?? 0) > 0
+    const alreadyDeclared = declaredMarriagesRef.current.includes(card.suit)
+    const shouldDeclare = isMarriageCard && hasMarriageInHand && marriageAllowed && !alreadyDeclared &&
+      (marriageMode === 'auto' || queuedMarriage === card.suit)
+
+    if (shouldDeclare) {
+      // Козырем масть становится только в момент хода картой марьяжа (K или Q).
+      declaredMarriagesRef.current.push(card.suit)
+      actions.declareMarriage(card.suit)
+    }
+
+    setQueuedMarriage(null)
+    actions.playCard(card)
+  }
+
+  const handleDeclareMarriage = (suit: string) => {
+    if (!isCurrentPlayer || gameState.phase !== 'trick_playing') return
+    if (!getAvailableMarriages().includes(suit)) return
+    setQueuedMarriage(prev => prev === suit ? null : suit)
+  }
+
+  const getAvailableMarriages = () => {
+    if (!currentPlayer) return []
+    if (!isCurrentPlayer) return []
+    if (gameState.phase !== 'trick_playing') return []
+    if (gameState.currentTrick.length > 0) return []
+    if (!gameState.rules?.marriageFromFirstTrick && (currentPlayer.tricksWon ?? 0) === 0) return []
+    const suits = ['hearts', 'diamonds', 'clubs', 'spades']
+    return suits.filter(suit => {
+      const cards = currentPlayer.hand.filter((c) => c.suit === suit)
+      return cards.some((c) => c.rank === 'K') &&
+        cards.some((c) => c.rank === 'Q') &&
+        !declaredMarriagesRef.current.includes(suit)
+    })
+  }
+
+  useEffect(() => {
+    const currentTricksLength = gameState.tricks.length
+    if (currentTricksLength > previousTricksLengthRef.current && currentTricksLength > 0) {
+      const lastTrick = gameState.tricks[currentTricksLength - 1]
+      setLastCompletedTrick(lastTrick.cards || [])
+      setShowTrickEndDelay(true)
+      previousTricksLengthRef.current = currentTricksLength
+      if (trickEndTimerRef.current) clearTimeout(trickEndTimerRef.current)
+      trickEndTimerRef.current = setTimeout(() => {
+        setShowTrickEndDelay(false)
+        setLastCompletedTrick([])
+        trickEndTimerRef.current = null
+      }, 2000)
+    }
+  }, [gameState?.tricks.length])
+
+  useEffect(() => () => {
+    if (trickEndTimerRef.current) clearTimeout(trickEndTimerRef.current)
+  }, [])
+
+  useEffect(() => {
+    if (gameState.phase !== 'give_cards') {
+      setGiveAssignments({})
+      setPendingGiveCard(null)
+    }
+  }, [gameState.phase, gameState.roundNumber])
+
+  useEffect(() => {
+    declaredMarriagesRef.current = []
+    setQueuedMarriage(null)
+  }, [gameState?.roundNumber])
+
+  useEffect(() => {
+    if (gameState.phase !== 'trick_playing') setQueuedMarriage(null)
+  }, [gameState.phase])
+
+  const switchMarriageMode = (mode: 'auto' | 'manual') => {
+    setMarriageMode(mode)
+    setQueuedMarriage(null)
+    try { localStorage.setItem('marriageMode', mode) } catch { /* noop */ }
+  }
+
+  const pickGiveCard = (card: Card) => {
+    const owner = Object.keys(giveAssignments).find(pid => sameCard(giveAssignments[pid], card))
+    if (owner) {
+      setGiveAssignments(prev => {
+        const next = { ...prev }
+        delete next[owner]
+        return next
+      })
+      setPendingGiveCard(null)
+      return
+    }
+    setPendingGiveCard((prev) => (sameCard(prev, card) ? null : card))
+  }
+
+  const assignGiveCard = (playerId: string) => {
+    if (!pendingGiveCard) return
+    setGiveAssignments(prev => {
+      const next: Record<string, Card> = {}
+      for (const pid of Object.keys(prev)) {
+        if (!sameCard(prev[pid], pendingGiveCard)) next[pid] = prev[pid]
+      }
+      next[playerId] = pendingGiveCard
+      return next
+    })
+    setPendingGiveCard(null)
+  }
+
+  const currentPlayer = gameState.players.find(p => p.id === meId)
+  const visibleHand = sortHandForDisplay(
+    (currentPlayer?.hand || []).filter((card) =>
+      !Object.values(giveAssignments).some((assigned) => sameCard(assigned, card))
+    ),
+    handOrder
+  )
+  const toggleHandOrder = () => {
+    const next = handOrder === 'asc' ? 'desc' : 'asc'
+    setHandOrder(next)
+    try { localStorage.setItem('handOrder', next) } catch { /* noop */ }
+  }
+  const isCurrentPlayer = gameState.players[gameState.currentPlayerIndex]?.id === meId
+
+  const mySeatIndex = gameState.players.findIndex(p => p.id === meId)
+  const seatAt = (offset: number) => {
+    if (mySeatIndex === -1) return null
+    return gameState.players[(mySeatIndex + offset) % gameState.players.length]
+  }
+  const leftOpponent = seatAt(1) || gameState.players.filter(p => p.id !== meId)[0]
+  const rightOpponent = seatAt(2) || gameState.players.filter(p => p.id !== meId)[1]
+  const thirdOpponent = gameState.players.length > 3 ? seatAt(3) : null
+
+  const maxPossibleBid = currentPlayer
+    ? calculateMaxPossibleBid(currentPlayer.hand, gameState.trumpSuit)
+    : 200
+  const validBids = generateValidBids(gameState.bid, Math.min(maxPossibleBid, 620))
+  const currentTurn = gameState.players[gameState.currentPlayerIndex]
+  const trumpDeclarer = gameState.trumpDeclarerId
+    ? gameState.players.find(p => p.id === gameState.trumpDeclarerId)
+    : undefined
+
+  const writeOffLimit = gameState.rules?.writeOffLimit ?? 0
+  const writeOffsUsed = currentPlayer?.writeOffs ?? 0
+  const writeOffIncrement = gameState.goldenKon ? 2 : 1
+  const writeOffLimitReached = writeOffLimit > 0 && writeOffsUsed + writeOffIncrement > writeOffLimit
+  const canWriteOff = gameState.rules?.writeOffEnabled !== false &&
+    gameState.bidderId === meId && !writeOffLimitReached
+
+  // Правила меняются только на экране настроек — за столом они только для чтения.
+  const canEditRules = false
+  const rulesForm = normalizeRules(gameState.rules as Partial<GameRules>)
+  const handleRulesChange = (_next: GameRules) => {
+    // Изменение правил за столом не поддерживается.
+  }
+
+  const suitSym = (s: string) => s === 'hearts' ? '♥' : s === 'diamonds' ? '♦' : s === 'clubs' ? '♣' : '♠'
+  const shortName = (name: string) => name.length > 8 ? name.slice(0, 8) + '…' : name
+  const avatarClass = (player: PlayerState) => {
+    if (player.id === meId) return 'tt-avatar-me'
+    return gameState.players.indexOf(player) % 2 === 0 ? 'tt-avatar-a' : 'tt-avatar-b'
+  }
+  const initials = (player: PlayerState) => {
+    if (player.id === meId) return 'ВЫ'
+    // «Bot Alice» → «BA», «Bot Bob» → «BB»: иначе у обоих ботов «BO».
+    const words = player.nickname.trim().split(/\s+/)
+    if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase()
+    return player.nickname.slice(0, 2).toUpperCase()
+  }
+
+  const phaseAction = (p: any) => {
+    if (!p || gameState.players[gameState.currentPlayerIndex]?.id !== p.id) return ''
+    const self = p.id === meId
+    switch (gameState.phase) {
+      case 'waiting': return self ? 'ждёте старта' : 'ждёт старта'
+      case 'bidding': return self ? 'торгуетесь' : 'торгуется'
+      case 'talon_open': return self ? 'берёте прикуп' : 'берёт прикуп'
+      case 'give_cards': return self ? 'сносите карты' : 'снос карт'
+      case 'declare_final_bid': return 'финальная ставка'
+      case 'trick_playing': return self ? 'ваш ход' : 'ходит'
+      default: return ''
+    }
+  }
+
+  const showLastTrick = showTrickEndDelay && lastCompletedTrick.length > 0 && gameState.currentTrick.length === 0
+  const shownTrick = showLastTrick ? lastCompletedTrick : gameState.currentTrick
+  const lastTrickWinnerId = showLastTrick
+    ? gameState.tricks[gameState.tricks.length - 1]?.winnerId
+    : null
+
+  // Какие карты разрешены в текущей взятке: масть хода, при её отсутствии —
+  // козырь. Движок проверяет это же правило, поэтому невалидные карты
+  // блокируем в руке, чтобы не показывать ошибку «Invalid play».
+  const legalTrickCards = gameState.phase === 'trick_playing' && isCurrentPlayer
+    ? getValidCards(currentPlayer?.hand || [], gameState.currentTrick, gameState.trumpSuit)
+    : []
+
+  const trickPoints = gameState.currentTrick.reduce((sum: number, x: any) => sum + (x.card?.value || 0), 0)
+  const barrelLimit = gameState.rules?.barrelAttempts ?? 3
+
+  // ---------- визуальные блоки ----------
+
+  const cardView = (card: any, extra = '') => (
+    <div className={`tt-card suit-${card.suit} ${extra}`}>
+      <span className="tt-corner"><b>{card.rank}</b><i>{suitSym(card.suit)}</i></span>
+      <span className="tt-big-suit">{suitSym(card.suit)}</span>
+      <span className="tt-corner tt-corner-b"><b>{card.rank}</b><i>{suitSym(card.suit)}</i></span>
+    </div>
+  )
+
+  // Очки игрока за текущий раунд (до округлений и множителей, как их считает
+  // scoreRound): взятки + заработанный марьяж (обычный и тузовый).
+  const getRoundPoints = (player: PlayerState): number => {
+    let trickPoints = 0
+    let marriageRealized = 0
+    let hasMarriageBonus = false
+    for (const trick of gameState.tricks) {
+      if (trick.winnerId === player.id) trickPoints += trick.points || 0
+      if (trick.marriageBonusOwnerId === player.id) {
+        hasMarriageBonus = true
+        marriageRealized = trick.marriagePoints || 0
+      }
+    }
+    // Пока марьяж не разыгран, в player.marriagePoints лежит заявленный бонус;
+    // после подсчёта раунда движок его обнуляет, и берём значение из взятки.
+    const pendingMarriage = player.marriagePoints ?? 0
+    const marriage = hasMarriageBonus ? Math.max(pendingMarriage, marriageRealized) : 0
+    const aceMarriage = player.aceMarriagePoints ?? 0
+    return trickPoints + marriage + aceMarriage
+  }
+
+  const seatPanel = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'self' | 'extra') => {
+    if (!player) return null
+    const idx = gameState.players.findIndex(p => p.id === player.id)
+    const active = gameState.currentPlayerIndex === idx
+    const action = phaseAction(player)
+    const isBidder = gameState.bidderId === player.id
+    const isTrumpDeclarer = gameState.trumpDeclarerId === player.id && !!gameState.trumpSuit
+    const isBidding = gameState.phase === 'bidding'
+    const bolts = player.bolts ?? 0
+    const writeOffs = player.writeOffs ?? 0
+    const writeOffLimitForSeat = gameState.rules?.writeOffLimit ?? 0
+    const barrelAttempts = player.barrelAttempts ?? 0
+    const barrelSlides = player.barrelSlides ?? 0
+    const barrelActive = !!player.isOnBarrel || barrelSlides > 0
+    const roundPoints = getRoundPoints(player)
+    const statuses: { key: string; label: string; cls: string }[] = []
+    if (action) statuses.push({ key: 'turn', label: action, cls: 'is-turn' })
+    if (isTrumpDeclarer) statuses.push({ key: 'trump', label: `козырь ${suitSym(gameState.trumpSuit!)}`, cls: 'is-gold' })
+    if (isBidder && gameState.bid > 0) {
+      statuses.push({ key: 'bid', label: `${isBidding ? 'лидер' : 'заказчик'} ${gameState.bid}`, cls: 'is-gold' })
+    }
+    if (gameState.dealerIndex === idx) statuses.push({ key: 'dealer', label: 'раздающий', cls: '' })
+    const woTitle = writeOffLimitForSeat > 0
+      ? `Росписи: ${writeOffs} из ${writeOffLimitForSeat}`
+      : `Росписи: ${writeOffs}`
+    const barrelTitle = player.isOnBarrel
+      ? `Бочка: попытка ${barrelAttempts} из ${barrelLimit}`
+      : `Скатываний с бочки: ${barrelSlides}`
+    return (
+      <article className={`tt-seat tt-seat-${pos} ${active ? 'is-active' : ''}`} data-seat={player.id}>
+        <div className="tt-seat-head">
+          <div className={`tt-avatar ${avatarClass(player)}`}>{initials(player)}</div>
+          <div className="tt-seat-body">
+            <div className="tt-seat-top">
+              <span className="tt-seat-name" title={player.nickname}>{player.nickname}</span>
+              <span className={`tt-turn-dot ${active ? 'is-on' : ''}`} />
+            </div>
+            <div
+              className="tt-seat-score"
+              title={`Очки за раунд: ${roundPoints}. Всего в партии: ${player.score}`}
+              aria-label={`Очки за раунд ${roundPoints}, всего в партии ${player.score}`}
+            >
+              <span className="tt-score-round">{roundPoints}</span>
+              <span className="tt-score-sep"> / </span>
+              <span className="tt-score-total">{player.score}</span>
+            </div>
+          </div>
+        </div>
+        <div className="tt-seat-statuses">
+          {statuses.map(s => (
+            <span key={s.key} className={`tt-seat-status ${s.cls}`}>{s.label}</span>
+          ))}
+        </div>
+        <div className="tt-seat-marks">
+          {bolts > 0 && (
+            <span className="tt-mark tt-mark-bolts" title={`Болты: ${bolts}`} aria-label={`Болты: ${bolts}`}>
+              <i className="tt-rm-bolt" aria-hidden="true">T</i>
+              <b>{bolts}</b>
+            </span>
+          )}
+          {writeOffs > 0 && (
+            <span className="tt-mark tt-mark-writeoffs" title={woTitle} aria-label={woTitle}>
+              <i className="tt-mark-wo-glyph" aria-hidden="true">Р</i>
+              <b>{writeOffs}{writeOffLimitForSeat > 0 ? `/${writeOffLimitForSeat}` : ''}</b>
+            </span>
+          )}
+          {barrelActive && (
+            <span className="tt-mark tt-mark-barrel" title={barrelTitle} aria-label={barrelTitle}>
+              {barrelGlyph(player.isOnBarrel ? barrelAttempts : 3, !player.isOnBarrel, 0)}
+              <b>{player.isOnBarrel ? `${barrelAttempts}/${barrelLimit}` : `×${barrelSlides}`}</b>
+            </span>
+          )}
+        </div>
+      </article>
+    )
+  }
+
+  const standingsView = () => {
+    const ranked = [...gameState.players].sort((a, b) => b.score - a.score)
+    const top = ranked[0]?.score ?? 0
+    return (
+      <div className="tt-standings">
+        {ranked.map((player, place) => {
+          const pct = Math.max(0, Math.min(100, (player.score / 1000) * 100))
+          const cls = [
+            'tt-standing',
+            player.score === top ? 'is-leader' : '',
+            player.score < 0 ? 'is-negative' : '',
+            player.id === meId ? 'is-you' : ''
+          ].filter(Boolean).join(' ')
+          return (
+            <div className={cls} key={player.id}>
+              <span className="tt-stand-place" title="место">{place + 1}</span>
+              <div className={`tt-stand-avatar ${avatarClass(player)}`}>{initials(player)}</div>
+              <div className="tt-stand-body">
+                <div className="tt-stand-top">
+                  <span className="tt-stand-name">{player.nickname}</span>
+                  <span className="tt-stand-score">{player.score}</span>
+                </div>
+                <div className="tt-stand-bar"><i style={{ width: `${pct}%` }} /></div>
+              </div>
+              <span className="tt-stand-tricks" title="взятки">{player.tricksWon}</span>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+
+  const roundMarkCell = (entry: ScoreHistoryEntry, player: PlayerState) => {
+    const mark = entry.marks?.[player.id]
+    const barrelCount = Math.min(mark?.barrels ?? 0, barrelLimit)
+    const boltCount = Math.min(mark?.bolts ?? 0, 3)
+    const writeOffs = mark?.writeOffs ?? 0
+    const woLimit = entry.writeOffLimit ?? 0
+    return (
+      <span className="tt-rm-cell" style={{ ['--tt-bm' as any]: barrelLimit }}>
+        <span
+          className="tt-rm-barrels"
+          title={barrelCount > 0 ? `бочек ${barrelCount}, попыток ${mark?.barrelAttempts ?? 0}/${barrelLimit}` : undefined}
+        >
+          {Array.from({ length: barrelCount }, (_, i) =>
+            barrelGlyph(i === barrelCount - 1 ? (mark?.barrelAttempts ?? 0) : 3, !mark?.onBarrel, i)
+          )}
+        </span>
+        <span className="tt-rm-score">{entry.scores[player.id] ?? 0}</span>
+        <span className="tt-rm-after">
+          <span className="tt-rm-bolts" title={boltCount > 0 ? `болты ${boltCount}` : undefined}>
+            {Array.from({ length: boltCount }, (_, i) => (
+              <i key={i} className={`tt-rm-bolt ${i % 2 === 0 ? 'is-r' : 'is-l'}`}>T</i>
+            ))}
+          </span>
+          <span
+            className="tt-rm-wo"
+            title={writeOffs > 0 ? `росписи ${writeOffs}${woLimit > 0 ? `/${woLimit}` : ''}` : undefined}
+          >
+            {writeOffs > 0 && (
+              <><b>Р</b><sup>{writeOffs}</sup>{woLimit > 0 && <span>/{woLimit}</span>}</>
+            )}
+          </span>
+        </span>
+      </span>
+    )
+  }
+
+  const roundsView = () => (
+    <div className="tt-rounds-scroll">
+      {scoreHistory.length > 0 ? (
+        <table className="tt-rounds-table tt-rm">
+          <thead>
+            <tr>
+              <th>№</th>
+              {gameState.players.map(p => (
+                <th key={p.id}>{shortName(p.nickname)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {scoreHistory.map((entry, index) => {
+              const shown = entry.roundNumber - 1
+              const cls = index === 0 && gameState.status === 'finished'
+                ? 'is-final'
+                : index === 0 ? 'is-current' : ''
+              return (
+                <tr className={cls} key={index}>
+                  <td className="tt-round-num">
+                    {shown === 0
+                      ? <span className="tt-round-start" title="Старт">—</span>
+                      : shown}
+                  </td>
+                  {gameState.players.map(p => (
+                    <td key={p.id}>{roundMarkCell(entry, p)}</td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      ) : (
+        <div className="tt-empty">Пока нет завершённых раундов</div>
+      )}
+    </div>
+  )
+
+  const zonesView = () => {
+    if (gameState.phase === 'bidding') {
+      const bidSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'me') => {
+        if (!player) return null
+        const idx = gameState.players.findIndex(p => p.id === player.id)
+        const active = gameState.currentPlayerIndex === idx
+        const said = (gameState.bidActions || []).find((a: any) => a.playerId === player.id)
+        const state = said ? said.action : 'waiting'
+        const debugPos = pos === 'me' ? 'bottom-0' : pos === 'right' ? 'right-0' : 'left-0'
+        return (
+          <div
+            className={`tt-slot tt-slot-${pos} ${debugPos} ${active ? 'is-active' : ''}`}
+            data-bid-zone={player.id}
+            data-bid-state={state}
+          >
+            <div className="tt-slot-who" data-bid-name>
+              <span className={`tt-slot-avatar ${avatarClass(player)}`}>{initials(player)}</span>
+              <span>{player.nickname}</span>
+            </div>
+            <div className={`tt-bid-zone ${active ? 'is-active' : said ? (said.action === 'pass' ? 'is-pass' : 'is-bid') : ''}`} data-bid-value>
+              {!said ? (
+                <span className="tt-bid-wait">{active ? (player.id === meId ? 'вы делаете ставку' : 'делает ставку') : 'ждёт ставку'}</span>
+              ) : said.action === 'pass' ? (
+                <span className="tt-bid-said-pass">пас</span>
+              ) : (
+                <>
+                  <span className="tt-bid-amount">{said.amount}</span>
+                  <span className="tt-bid-sub">очков</span>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      }
+      return (
+        <>
+          {bidSlot(leftOpponent, 'left')}
+          {bidSlot(rightOpponent, 'right')}
+          {bidSlot(currentPlayer, 'me')}
+        </>
+      )
+    }
+
+    if (gameState.phase === 'give_cards') {
+      const giveSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right') => {
+        if (!player) return null
+        const assigned = giveAssignments[player.id]
+        const canPlace = isCurrentPlayer && !!pendingGiveCard && !assigned
+        return (
+          <div className={`tt-slot tt-slot-${pos}`}>
+            <div className="tt-slot-who">
+              <span className={`tt-slot-avatar ${avatarClass(player)}`}>{initials(player)}</span>
+              <span>{player.nickname}</span>
+            </div>
+            <button
+              type="button"
+              data-give-zone={player.id}
+              data-give-filled={assigned ? '1' : '0'}
+              disabled={!isCurrentPlayer || (!assigned && !pendingGiveCard)}
+              className={`tt-give-zone ${assigned ? 'is-filled' : canPlace ? 'is-ready' : ''}`}
+              onClick={() => {
+                if (!isCurrentPlayer) return
+                if (assigned) pickGiveCard(assigned)
+                else if (pendingGiveCard) assignGiveCard(player.id)
+              }}
+            >
+              {assigned ? cardView(assigned) : <span>{canPlace ? 'положить сюда' : 'пусто'}</span>}
+            </button>
+            <div className="tt-slot-tag">{assigned ? 'вернуть' : ''}</div>
+          </div>
+        )
+      }
+      return (
+        <>
+          {giveSlot(leftOpponent, 'left')}
+          {giveSlot(rightOpponent, 'right')}
+          <div className="tt-slot tt-slot-me">
+            <div className="tt-slot-who"><span className="tt-slot-avatar tt-avatar-me">ВЫ</span><span>Вы</span></div>
+            <div className="tt-slot-card">
+              <span>{pendingGiveCard ? `${pendingGiveCard.rank}${suitSym(pendingGiveCard.suit)} выбрана` : 'выберите карту'}</span>
+            </div>
+            <div className="tt-slot-tag">зона сноса</div>
+          </div>
+        </>
+      )
+    }
+
+    if (gameState.phase === 'trick_playing' || gameState.phase === 'round_finished') {
+      const trickSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'me') => {
+        if (!player) return null
+        const played = shownTrick.find((x: any) => x.playerId === player.id)
+        const winning = !!lastTrickWinnerId && lastTrickWinnerId === player.id
+        const label = played
+          ? shownTrick.findIndex((x: any) => x.playerId === player.id) === 0 ? 'заход' : 'карта в взятке'
+          : 'ждёт карту'
+        return (
+          <div className={`tt-slot tt-slot-${pos} ${winning ? 'is-winning' : ''} ${player.id === meId ? 'is-you' : ''}`}>
+            <div className="tt-slot-who">
+              <span className={`tt-slot-avatar ${avatarClass(player)}`}>{initials(player)}</span>
+              <span>{player.nickname}</span>
+            </div>
+            <div className={`tt-slot-card ${played ? 'has-card' : ''}`}>
+              {played ? cardView(played.card) : <span>{label}</span>}
+            </div>
+            <div className="tt-slot-tag">{winning ? 'забирает' : played ? label : ''}</div>
+          </div>
+        )
+      }
+      const shownPoints = shownTrick.reduce((sum: number, x: any) => sum + (x.card?.value || 0), 0)
+      const trickWinner = gameState.players.find(p => p.id === lastTrickWinnerId)
+      const leadLine = showLastTrick
+        ? `Забирает ${trickWinner?.nickname || '—'}`
+        : `Ход: ${isCurrentPlayer ? 'Вы' : currentTurn?.nickname || '—'}`
+      return (
+        <>
+          {compactLayout && (
+            <div className="tt-trick-head">
+              <div className="tt-trick-head-top">
+                <span className="tt-trick-title">
+                  {showLastTrick ? `Взятка ${gameState.tricks.length} из 8` : `Взятка ${gameState.tricks.length + 1} из 8`}
+                </span>
+                <span className="tt-trick-points">{shownPoints} очков</span>
+              </div>
+              <div className="tt-trick-lead">{leadLine}</div>
+            </div>
+          )}
+          {trickSlot(leftOpponent, 'left')}
+          {trickSlot(rightOpponent, 'right')}
+          {trickSlot(currentPlayer, 'me')}
+          {thirdOpponent && <div className="tt-slot tt-slot-extra">
+            <div className="tt-slot-who"><span className="tt-slot-avatar tt-avatar-b">{initials(thirdOpponent)}</span><span>{thirdOpponent.nickname}</span></div>
+            <div className="tt-slot-card"><span>четвёртый игрок</span></div>
+          </div>}
+        </>
+      )
+    }
+
+    if (gameState.phase === 'talon_open') {
+      const talonBack = (pos: 'left' | 'right' | 'me', index: number) => (
+        <div
+          key={pos}
+          className={`tt-slot tt-slot-${pos} tt-slot-talon`}
+          data-talon-slot={index}
+          title={`Прикуп: ${gameState.talon.length} карты`}
+        >
+          <div className="tt-slot-card tt-slot-back">
+            <div className="tt-card-back">1000</div>
+          </div>
+        </div>
+      )
+      return (
+        <>
+          {compactLayout && (
+            <div className="tt-trick-head tt-talon-head">
+              <div className="tt-trick-head-top">
+                <span className="tt-trick-title">Прикуп</span>
+                <span className="tt-trick-points">{gameState.talon.length} карты</span>
+              </div>
+            </div>
+          )}
+          {talonBack('left', 1)}
+          {talonBack('right', 2)}
+          {talonBack('me', 3)}
+        </>
+      )
+    }
+
+    if (gameState.phase === 'declare_final_bid') {
+      return (
+        <div className="tt-slot tt-slot-me">
+          <div className="tt-slot-who"><span className="tt-slot-avatar tt-avatar-me">ВЫ</span><span>Заказ</span></div>
+          <div className="tt-slot-card"><span className="tt-slot-value">заказ {gameState.bid}</span></div>
+          <div className="tt-slot-tag">{gameState.players.find(p => p.id === gameState.bidderId)?.nickname || '—'}</div>
+        </div>
+      )
+    }
+
+    return (
+      <div className="tt-slot tt-slot-me">
+        <div className="tt-slot-card"><span>ожидание начала партии</span></div>
+      </div>
+    )
+  }
+
+  const dockView = () => {
+    switch (gameState.phase) {
+      case 'waiting':
+        return (
+          <div className="tt-panel">
+            <div className="tt-dock-head"><span className="tt-dock-title">Стол</span><b>{gameState.players.length}/3</b></div>
+            <div className="tt-dock-row">
+              <span className="tt-hint">Раздача начинается автоматически</span>
+            </div>
+          </div>
+        )
+
+      case 'bidding': {
+        const lowScore = (currentPlayer?.score ?? 0) <= -120
+        const canOpenAt100 = gameState.bid === 0
+        const hideBids = lowScore && !canOpenAt100
+        return (
+          <div className="tt-panel tt-panel-bidding">
+            <div className="tt-dock-head tt-bid-head">
+              <span className="tt-dock-title">Торги</span>
+              <b>{gameState.bid}</b>
+              <span className="tt-dock-who">
+                {gameState.bid > 0
+                  ? `лидер · ${gameState.players.find(p => p.id === gameState.bidderId)?.nickname || '—'}`
+                  : 'ставок пока нет'}
+              </span>
+              {isCurrentPlayer && (
+                <button className="tt-bid-btn tt-bid-pass" onClick={handlePassBid}>Пас</button>
+              )}
+            </div>
+            {isCurrentPlayer ? (
+              <>
+                {hideBids ? (
+                  <div className="tt-hint">Счёт −120 или ниже: торговаться нельзя</div>
+                ) : (
+                  <div className="tt-bid-grid">
+                    {getValidBidAmounts()
+                      .filter(bid => !(lowScore && bid !== 100))
+                      .slice(0, 12)
+                      .map(bid => (
+                        <button key={bid} className="tt-bid-btn" onClick={() => handlePlaceBid(bid)}>{bid}</button>
+                      ))}
+                  </div>
+                )}
+                <div className="tt-dock-row tt-bid-foot">
+                  <span className="tt-hint">Минимум {Math.max(100, gameState.bid + 5)} · шаг 5</span>
+                </div>
+              </>
+            ) : (
+              <div className="tt-hint">Ход: {currentTurn?.nickname || '—'}</div>
+            )}
+          </div>
+        )
+      }
+
+      case 'talon_open':
+        return (
+          <div className="tt-panel">
+            <div className="tt-dock-head"><span className="tt-dock-title">Прикуп</span><b>{gameState.talon.length}</b></div>
+            <div className="tt-dock-row">
+              {isCurrentPlayer ? (
+                <button className="tt-action tt-action-gold" onClick={handleTakeTalon}>Взять прикуп</button>
+              ) : (
+                <span className="tt-hint">Ждём, пока заказчик возьмёт прикуп</span>
+              )}
+            </div>
+          </div>
+        )
+
+      case 'give_cards': {
+        const placed = [leftOpponent, rightOpponent].filter(p => p && giveAssignments[p.id]).length
+        return (
+          <div className="tt-panel">
+            <div className="tt-dock-head"><span className="tt-dock-title">Снос</span><b>{placed}/2</b></div>
+            {isCurrentPlayer && (
+              <div className="tt-dock-row">
+                <button
+                  className="tt-action tt-action-green"
+                  disabled={placed !== 2}
+                  onClick={handleGiveCards}
+                >
+                  Передать ({placed}/2)
+                </button>
+                {canWriteOff && (
+                  <button className="tt-action tt-action-rose" data-writeoff="1" onClick={handleWriteOff}>Расписаться</button>
+                )}
+                {gameState.bidderId === meId && writeOffLimit > 0 && (
+                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached ? 'limit' : 'ok'}>
+                    {writeOffLimitReached
+                      ? 'Лимит росписей исчерпан'
+                      : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
+                  </span>
+                )}
+                {gameState.rules?.redealTalonUnder5 === true &&
+                  gameState.bidderId === meId &&
+                  gameState.bid === 100 &&
+                  (gameState.talonPoints ?? 99) < 5 && (
+                    <button className="tt-action tt-action-sky" data-redeal="1" onClick={handleRequestRedeal}>
+                      Пересдача (прикуп {gameState.talonPoints ?? 0})
+                    </button>
+                  )}
+              </div>
+            )}
+            <div className="tt-hint" data-give-pending={pendingGiveCard ? '1' : '0'}>
+              {pendingGiveCard
+                ? `Выбрана ${pendingGiveCard.rank}${suitSym(pendingGiveCard.suit)} — кликните по игроку`
+                : 'Кликните карту в руке, затем зону игрока'}
+            </div>
+          </div>
+        )
+      }
+
+      case 'declare_final_bid':
+        return (
+          <div className="tt-panel">
+            <div className="tt-dock-head"><span className="tt-dock-title">Финальная ставка</span><b>{gameState.bid}</b></div>
+            {isCurrentPlayer && (
+              <div className="tt-dock-row">
+                <select
+                  className="tt-select"
+                  value={finalBidAmount}
+                  onChange={e => setFinalBidAmount(Number(e.target.value))}
+                >
+                  {validBids.map(bid => <option key={bid} value={bid}>{bid}</option>)}
+                </select>
+                <button
+                  className="tt-action tt-action-purple"
+                  disabled={finalBidAmount < (gameState.bid || 0)}
+                  onClick={handleDeclareFinalBid}
+                >
+                  Заказ {finalBidAmount}
+                </button>
+                {canWriteOff && (
+                  <button className="tt-action tt-action-rose" data-writeoff="1" onClick={handleWriteOff}>Расписаться</button>
+                )}
+                {gameState.bidderId === meId && writeOffLimit > 0 && (
+                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached ? 'limit' : 'ok'}>
+                    {writeOffLimitReached
+                      ? 'Лимит росписей исчерпан'
+                      : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        )
+
+      case 'trick_playing':
+        return (
+          <>
+            <div className="tt-panel">
+              <div className="tt-summary-top">
+                <span>{showLastTrick ? 'Последняя взятка' : `Взятка ${gameState.tricks.length + 1} из 8`}</span>
+                <span className="tt-summary-points">{trickPoints} очков</span>
+              </div>
+              <div className="tt-summary-lead">
+                {showLastTrick
+                  ? `Забирает ${gameState.players.find(p => p.id === lastTrickWinnerId)?.nickname || '—'}`
+                  : `Ход: ${currentTurn?.nickname || '—'}`}
+              </div>
+              <div className="tt-summary-bar"><i style={{ width: `${Math.min(100, (gameState.tricks.length / 8) * 100)}%` }} /></div>
+              <div className="tt-dock-row">
+                <span className="tt-marriage">Марьяж</span>
+                <button className={`tt-seg ${marriageMode === 'auto' ? 'is-on' : ''}`} onClick={() => switchMarriageMode('auto')}>авто</button>
+                <button className={`tt-seg ${marriageMode === 'manual' ? 'is-on' : ''}`} onClick={() => switchMarriageMode('manual')}>вручную</button>
+                {marriageMode === 'manual' && isCurrentPlayer && getAvailableMarriages().map(suit => (
+                  <button
+                    key={suit}
+                    className={`tt-bid-btn ${queuedMarriage === suit ? 'is-on' : ''}`}
+                    title="Объявить марьяж и сыграть K или Q этой масти"
+                    onClick={() => handleDeclareMarriage(suit)}
+                  >
+                    {suitSym(suit)}
+                  </button>
+                ))}
+                {marriageMode === 'manual' && queuedMarriage && (
+                  <span className="tt-hint">сыграйте K или Q {suitSym(queuedMarriage)}</span>
+                )}
+                {showLastTrick && (
+                  <button
+                    className="tt-action tt-action-gold"
+                    onClick={() => { setShowTrickEndDelay(false); setLastCompletedTrick([]) }}
+                  >
+                    Далее
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="tt-turn-banner">
+              <span className="tt-pulse" />
+              <span>{isCurrentPlayer ? 'Ваш ход · выберите карту' : `Ход ${currentTurn?.nickname || '—'}`}</span>
+            </div>
+          </>
+        )
+
+      default:
+        return (
+          <div className="tt-panel">
+            <div className="tt-hint">
+              {gameState.phase === 'round_finished' ? 'Партия завершена' : gameState.phase}
+            </div>
+          </div>
+        )
+    }
+  }
+
+  // Раскладка руки «полками по мастям»: размер карт не уменьшается
+  // (82×116 на компактной, 92×130 на десктопе), масть никогда не разрывается
+  // между рядами. Если все карты влезают в один ряд (с минимальным
+  // перекрытием) — один ряд; иначе два ряда целыми мастями.
+  const handItems = visibleHand.map((card, index) => ({ card: card as any, index }))
+  const suitGroupsAll: { card: any; index: number }[][] = []
+  handItems.forEach((item) => {
+    const last = suitGroupsAll[suitGroupsAll.length - 1]
+    if (last && last[0].card.suit === item.card.suit) last.push(item)
+    else suitGroupsAll.push([item])
+  })
+
+  type HandRowLayout = { groups: { card: any; index: number }[][]; overlap: number }
+  const HAND_CARD_W = 60
+  const HAND_INTRA_GAP = 3
+  const HAND_SUIT_GAP = 7
+  const fitGroups = (
+    groups: { card: any; index: number }[][],
+    width: number
+  ): { overlap: number } => {
+    const n = groups.reduce((sum, g) => sum + g.length, 0)
+    const g = groups.length
+    if (n === 0 || g === 0) return { overlap: 0 }
+    const intraCount = n - g
+    const fullWidth = n * HAND_CARD_W + intraCount * HAND_INTRA_GAP + (g - 1) * HAND_SUIT_GAP
+    if (fullWidth <= width + 0.01) return { overlap: 0 }
+    if (intraCount === 0) return { overlap: 0 }
+    // Учитываем и внутренние зазоры масти: иначе ряд из 6 карт
+    // формально «влезает», а по факту выходит за край на несколько px.
+    return { overlap: Math.max(0, (fullWidth - width) / intraCount) }
+  }
+  const splitIntoTwoRows = (groups: { card: any; index: number }[][]) => {
+    let bestSplit = -1
+    let bestScore = Infinity
+    let fallbackSplit = 1
+    let fallbackScore = Infinity
+    for (let split = 1; split < groups.length; split++) {
+      const left = groups.slice(0, split)
+      const right = groups.slice(split)
+      const lo = fitGroups(left, handWidth).overlap
+      const ro = fitGroups(right, handWidth).overlap
+      const lc = left.reduce((sum, g) => sum + g.length, 0)
+      const rc = right.reduce((sum, g) => sum + g.length, 0)
+      const score = Math.max(lo, ro) * 1000 + Math.max(lc, rc) * 10 + Math.abs(lc - rc)
+      if (score < fallbackScore) {
+        fallbackScore = score
+        fallbackSplit = split
+      }
+      // Не больше 6 карт в ряду — как и в жадном алгоритме.
+      if (lc > 6 || rc > 6) continue
+      if (score < bestScore) {
+        bestScore = score
+        bestSplit = split
+      }
+    }
+    const split = bestSplit >= 0 ? bestSplit : fallbackSplit
+    return [groups.slice(0, split), groups.slice(split)]
+  }
+  let handRowLayouts: HandRowLayout[] = []
+  if (compactLayout && handWidth > 0 && handItems.length > 0) {
+    const singleOverlap = fitGroups(suitGroupsAll, handWidth).overlap
+    // Один ряд допускаем с минимальным перекрытием: до 12px на телефоне
+    // (390–480) и до 19px на планшете (768).
+    const singleLimit = handWidth >= 600 ? 19 : 12
+    if (singleOverlap <= singleLimit + 0.01 || suitGroupsAll.length <= 1) {
+      handRowLayouts = [{ groups: suitGroupsAll, overlap: singleOverlap }]
+    } else {
+      // Жадные ряды целыми мастями: не больше 6 карт в ряду.
+      const MAX_ROW_CARDS = 6
+      let rows: { card: any; index: number }[][][] = []
+      let current: { card: any; index: number }[][] = []
+      let currentCount = 0
+      suitGroupsAll.forEach((group) => {
+        if (currentCount > 0 && currentCount + group.length > MAX_ROW_CARDS) {
+          rows.push(current)
+          current = []
+          currentCount = 0
+        }
+        current.push(group)
+        currentCount += group.length
+      })
+      if (current.length > 0) rows.push(current)
+      // Строго два ряда: если жадный алгоритм уложил всё в один ряд, но
+      // перекрытие больше допустимого для одного ряда, или получилось бы
+      // больше двух рядов — делим по границе мастей на два ряда.
+      const needsTwoRowsSplit = rows.length === 1 || rows.length > 2
+      if (needsTwoRowsSplit && suitGroupsAll.length > 1) {
+        rows = splitIntoTwoRows(suitGroupsAll)
+      }
+      handRowLayouts = rows.map((groups) => ({ groups, overlap: fitGroups(groups, handWidth).overlap }))
+      // Если ряд всё равно пришлось перекрыть сильнее допустимого (например,
+      // 6 карт в ряду на 480), пробуем разделить иначе по границе мастей.
+      const rowOverlapLimit = handWidth < 440 ? 26 : 12
+      const worstOverlap = Math.max(...handRowLayouts.map((row) => row.overlap))
+      if (handRowLayouts.length === 2 && worstOverlap > rowOverlapLimit + 0.01) {
+        const alt = splitIntoTwoRows(suitGroupsAll).map((groups) => ({
+          groups,
+          overlap: fitGroups(groups, handWidth).overlap
+        }))
+        const altWorst = Math.max(...alt.map((row) => row.overlap))
+        if (altWorst < worstOverlap - 0.5) handRowLayouts = alt
+      }
+    }
+  } else {
+    handRowLayouts = [{ groups: suitGroupsAll, overlap: 0 }]
+  }
+  const handHasOverlap = handRowLayouts.some((row) => row.overlap > 0.5)
+
+  const finalWinner = gameState.status === 'finished'
+    ? [...gameState.players].sort((a, b) => b.score - a.score)[0]
+    : null
+
+  const phaseLabel = PHASE_RU[gameState.phase] || gameState.phase
+  const roundLabel = Math.max(1, gameState.roundNumber || 1)
+
+  return (
+    <div className="tt-root tt-sketch" style={{ ['--tts-ui-scale' as any]: uiScale }}>
+      {error && (
+        <div role="alert" className="tts-alert">
+          <span>{error}</span>
+          <button type="button" onClick={onDismissError}>Закрыть</button>
+        </div>
+      )}
+      {!isBotId(meId) && redealNotifyMode !== 'off' && redealNotices.length > 0 && (
+        <div className="tt-redeal-toasts" role="status" aria-live="polite">
+          {redealNotices.map(notice => (
+            <div className="tt-redeal-toast" key={notice.id} data-redeal-notice={notice.id}>
+              <div className="tt-redeal-head">
+                <div className="tt-redeal-title">Пересдача</div>
+                <button
+                  type="button"
+                  className="tt-redeal-close"
+                  onClick={() => dismissRedealNotice(notice.id)}
+                  aria-label="Закрыть уведомление"
+                  title="Закрыть"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="tt-redeal-line">
+                <b>{notice.automatic ? 'Игрок' : 'Попросил'}:</b> {notice.requesterName}
+              </div>
+              <div className="tt-redeal-line">
+                <b>Причина:</b> {notice.reason}
+              </div>
+              {notice.cards.length > 0 && (
+                <>
+                  <div className="tt-redeal-cards-label">
+                    {notice.cardsKind === 'talon' ? 'Прикуп' : 'Рука игрока'}
+                  </div>
+                  <div className="tt-redeal-cards">
+                    {notice.cards.map((card, index) => (
+                      <div className="tt-redeal-card-wrap" key={`${card.suit}-${card.rank}-${index}`}>
+                        {cardView(card, 'tt-redeal-card')}
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="tts-shell" ref={shellRef}>
+        <header className="tts-header">
+          <div className="tts-topbar">
+            <div className="tts-brand">
+              <div className="tts-mark">1000</div>
+              <div className="tts-brand-text">
+                <div className="tts-brand-name">Тысяча</div>
+                <div className="tts-brand-sub">игра с ботами</div>
+              </div>
+            </div>
+            <div className="tts-actions">
+              <button type="button" className="tts-btn" onClick={() => { setMenuOpen(false); setDrawer('score') }}>Счёт</button>
+              <button type="button" className="tts-btn" onClick={() => { setMenuOpen(false); setDrawer('rules') }}>Правила</button>
+              <button
+                type="button"
+                className={`tts-btn tts-btn-menu ${menuOpen ? 'is-open' : ''}`}
+                aria-label="Меню"
+                aria-expanded={menuOpen}
+                onClick={() => setMenuOpen(v => !v)}
+              >⋯</button>
+            </div>
+          </div>
+          <div className="tts-statusrow">
+            {gameState.goldenKon && (
+              <div className="tts-pill tts-pill-gold" title="Золотой кон: очки, болты и росписи удваиваются">
+                <span>ЗК</span><b>×{gameState.rules?.goldenKonMultiplier ?? 2}</b>
+              </div>
+            )}
+            {gameState.bid > 0 ? (
+              <div className="tts-pill tts-pill-gold" data-status="bid">
+                <span>{gameState.phase === 'bidding' ? 'Заявка' : 'Заказ'}</span>
+                <b>{gameState.bid}</b>
+                <em>· {gameState.players.find(p => p.id === gameState.bidderId)?.nickname || '—'}</em>
+              </div>
+            ) : (
+              <div className="tts-pill"><span>{phaseLabel}</span></div>
+            )}
+            {gameState.trumpSuit && (
+              <div className="tts-pill tts-pill-red" data-status="trump">
+                <span>Козырь</span>
+                <b className="tt-suit-red">{suitSym(gameState.trumpSuit)}</b>
+                <em>· {trumpDeclarer?.nickname || '—'}</em>
+              </div>
+            )}
+            <span className="tts-round">Раунд {roundLabel}</span>
+          </div>
+          {menuOpen && (
+            <>
+              <div className="tts-menu-backdrop" onClick={() => setMenuOpen(false)} />
+              <div className="tts-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tts-menu-item"
+                  onClick={() => { setMenuOpen(false); setDrawer('rules') }}
+                >Правила и оформление стола</button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tts-menu-item tts-menu-new"
+                  onClick={() => { setMenuOpen(false); onExit() }}
+                >Новая партия</button>
+              </div>
+            </>
+          )}
+          <div className="tt-sr">
+            Phase: {gameState.phase} · Round {gameState.roundNumber} ·
+            Trump: {gameState.trumpSuit ? `${suitSym(gameState.trumpSuit)} ${gameState.trumpSuit}` : ''} ·
+            Tricks: {gameState.players.reduce((sum, p) => sum + (p.tricksWon || 0), 0)}
+          </div>
+        </header>
+
+        <main className="tts-stage">
+          <div className="tts-opps">
+            {seatPanel(leftOpponent, 'left')}
+            {seatPanel(rightOpponent, 'right')}
+            {thirdOpponent && seatPanel(thirdOpponent, 'extra')}
+            <div className="tts-roundcard">
+              <div className="tts-roundcard-title">Твой стол</div>
+              <div>Раунд {roundLabel} · до 1000</div>
+              <div>
+                {gameState.trumpSuit
+                  ? `Козырь ${suitSym(gameState.trumpSuit)}${trumpDeclarer ? ` · ${trumpDeclarer.nickname}` : ''}`
+                  : gameState.bid > 0
+                    ? `Заказ ${gameState.bid}`
+                    : phaseLabel}
+              </div>
+            </div>
+          </div>
+
+          <section className="tts-felt" data-phase={gameState.phase}>
+            <div className="tt-watermark">1000</div>
+            <div className="tt-zones" data-phase={gameState.phase}>{zonesView()}</div>
+          </section>
+
+          <div className="tts-self">
+            {seatPanel(currentPlayer, 'self')}
+          </div>
+
+          <div className="tt-sr">
+            <h3>Current Trick</h3>
+            <div>
+              {gameState.currentTrick.map((c: any, i: number) => (
+                <div key={i}>{c.card.rank}{suitSym(c.card.suit)}</div>
+              ))}
+            </div>
+          </div>
+        </main>
+
+        <div className="tts-bottom">
+          <div className="tt-dock tts-dock">{dockView()}</div>
+          <footer className="tts-hand-zone">
+            <div className="tts-hand-head">
+              <div className="tts-hand-title">
+                Ваша рука <span>{visibleHand.length} карт</span>
+              </div>
+              <button
+                type="button"
+                className="tts-order"
+                onClick={toggleHandOrder}
+                title="Порядок карт в мастях: от младшей к старшей или наоборот"
+              >
+                {handOrder === 'asc' ? '9 → A' : 'A → 9'}
+              </button>
+            </div>
+            <div
+              className="tts-hand"
+              data-hand-row
+              data-rows={handRowLayouts.length}
+              data-overlap={handHasOverlap ? '1' : '0'}
+              ref={handRef}
+            >
+              {handRowLayouts.map((row, rowIndex) => (
+                <div
+                  className="tts-hand-row"
+                  key={rowIndex}
+                  data-overlap={row.overlap > 0.5 ? '1' : '0'}
+                  style={{ ['--tts-row-overlap' as any]: `${row.overlap}` }}
+                >
+                  {row.groups.map((group, groupIndex) => (
+                    <div className="tts-hand-suit" key={groupIndex}>
+                      {group.map(({ card, index }) => {
+                        const assigned = Object.values(giveAssignments).some((c: any) => sameCard(c, card))
+                        const pending = sameCard(pendingGiveCard, card)
+                        const inGivePhase = gameState.phase === 'give_cards' && isCurrentPlayer
+                        const inTrickPhase = gameState.phase === 'trick_playing' && isCurrentPlayer
+                        const legalInTrick = !inTrickPhase || legalTrickCards.some((c) => sameCard(c, card))
+                        const playable = isCurrentPlayer &&
+                          (gameState.phase === 'give_cards' || (inTrickPhase && legalInTrick))
+                        const suitStart = index > 0 && visibleHand[index - 1].suit !== card.suit
+                        return (
+                          <button
+                            key={index}
+                            type="button"
+                            data-hand-card={`${card.rank}${card.suit}`}
+                            data-assigned={assigned ? '1' : '0'}
+                            data-legal={inTrickPhase ? (legalInTrick ? '1' : '0') : undefined}
+                            disabled={!playable}
+                            title={inTrickPhase && !legalInTrick ? 'Нужно ходить в масть (или козырь), если они есть' : undefined}
+                            className={[
+                              'tt-card',
+                              'tts-hcard',
+                              `suit-${card.suit}`,
+                              playable ? 'is-playable' : 'is-locked',
+                              assigned ? 'is-assigned' : '',
+                              pending ? 'is-pending' : '',
+                              suitStart ? 'is-suit-start' : ''
+                            ].filter(Boolean).join(' ')}
+                            onClick={() => {
+                              if (inGivePhase) pickGiveCard(card)
+                              else if (gameState.phase === 'trick_playing' && isCurrentPlayer) handlePlayCard(card)
+                            }}
+                          >
+                            <span className="tt-corner"><b>{card.rank}</b><i>{suitSym(card.suit)}</i></span>
+                            <span className="tt-big-suit">{suitSym(card.suit)}</span>
+                            <span className="tt-corner tt-corner-b"><b>{card.rank}</b><i>{suitSym(card.suit)}</i></span>
+                            <span className="tt-pt">{card.value}pt</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </footer>
+        </div>
+      </div>
+
+      {drawer && (
+        <aside className="tt-drawer">
+          <div className="tt-drawer-backdrop" onClick={() => setDrawer(null)} />
+          <div className="tt-drawer-panel">
+            <div className="tt-drawer-head">
+              <div>
+                <div className="tt-eyebrow">стол · партия</div>
+                <h3>{drawer === 'score' ? 'Счёт и история' : 'Правила партии'}</h3>
+              </div>
+              <button className="tt-icon-x" onClick={() => setDrawer(null)} aria-label="Закрыть">×</button>
+            </div>
+            <div className="tt-drawer-tabs">
+              <button className={`tt-drawer-tab ${drawer === 'score' ? 'is-active' : ''}`} onClick={() => setDrawer('score')}>Счёт</button>
+              <button className={`tt-drawer-tab ${drawer === 'rules' ? 'is-active' : ''}`} onClick={() => setDrawer('rules')}>Правила</button>
+            </div>
+            {drawer === 'score' ? (
+              <>
+                <p className="tt-drawer-lead">Текущий счёт и последние раунды. На широком экране эта панель видна постоянно.</p>
+                {standingsView()}
+                <div className="tt-drawer-rounds">{roundsView()}</div>
+              </>
+            ) : (
+              <>
+                <div className="tt-redeal-pref tt-design-pref">
+                  <label className="tt-redeal-pref-label" htmlFor="tt-design-select">
+                    Оформление стола
+                  </label>
+                  <select
+                    id="tt-design-select"
+                    className="tt-select tt-redeal-pref-select"
+                    value={design}
+                    onChange={e => {
+                      const value = e.target.value
+                      if (isTableDesign(value) && onDesignChange) {
+                        onDesignChange(value)
+                      }
+                    }}
+                  >
+                    {DESIGN_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  <p className="tt-redeal-pref-hint">
+                    «Новый» — современный стол, «Классический» — прежнее оформление, «Компактный» — масштабируемый стол по эскизам для телефона.
+                    Выбор сохраняется и применяется сразу.
+                  </p>
+                </div>
+                <div className="tt-redeal-pref">
+                  <label className="tt-redeal-pref-label" htmlFor="tt-redeal-notify-mode">
+                    Уведомления о пересдаче
+                  </label>
+                  <select
+                    id="tt-redeal-notify-mode"
+                    className="tt-select tt-redeal-pref-select"
+                    value={redealNotifyMode}
+                    onChange={e => {
+                      const value = e.target.value
+                      if (
+                        value === 'off' ||
+                        value === 'auto' ||
+                        value === 'manual'
+                      ) {
+                        changeRedealNotifyMode(value)
+                      }
+                    }}
+                  >
+                    {REDEAL_NOTIFICATION_OPTIONS.map(option => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                  <p className="tt-redeal-pref-hint">
+                    Показывает, кто попросил пересдачу, почему и какие карты к этому привели.
+                    Настройка только для вас: боты уведомлений не получают.
+                  </p>
+                </div>
+                <p className="tt-drawer-lead">
+                  Правила текущей партии. Изменить их можно только перед стартом — на экране настроек.
+                </p>
+                <GameRulesForm rules={rulesForm} onChange={handleRulesChange} disabled={!canEditRules} />
+              </>
+            )}
+          </div>
+        </aside>
+      )}
+
+      {finalWinner && (
+        <div className="tt-final-backdrop">
+          <div className="tt-final-card">
+            <div className="tt-eyebrow">партия завершена</div>
+            <h2>Победитель</h2>
+            <div className="tt-final-winner">{finalWinner.nickname}</div>
+            <div className="tt-final-score">{finalWinner.score} очков</div>
+            <table className="tt-rounds-table">
+              <thead><tr><th>#</th><th>Игрок</th><th>Очки</th></tr></thead>
+              <tbody>
+                {[...gameState.players].sort((a, b) => b.score - a.score).map((p, i) => (
+                  <tr key={p.id} className={i === 0 ? 'is-final' : ''}>
+                    <td>{i + 1}</td>
+                    <td style={{ textAlign: 'right' }}>{p.nickname}</td>
+                    <td>{p.score}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="tt-final-actions">
+              <button className="tt-btn" onClick={onExit}>Новая партия</button>
+              <button className="tt-action tt-action-gold" onClick={onExit}>Вернуться к настройкам</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -1,5 +1,5 @@
 /** Оформление игрового стола: новый (по умолчанию) или классический. */
-export type TableDesign = 'modern' | 'classic'
+export type TableDesign = 'modern' | 'classic' | 'sketch'
 
 export const DESIGN_STORAGE_KEY = 'card1000:design'
 
@@ -14,17 +14,22 @@ export const DESIGN_OPTIONS: { value: TableDesign; label: string; hint: string }
     label: 'Классический',
     hint: 'Прежнее оформление стола — как было до мобильной доработки',
   },
+  {
+    value: 'sketch',
+    label: 'Компактный (эскиз)',
+    hint: 'Масштабируемый стол по эскизам: целиком помещается на телефоне в портрете и ландшафте, одинаково в обычном режиме и «версии для ПК»',
+  },
 ]
 
 export function isTableDesign(value: unknown): value is TableDesign {
-  return value === 'modern' || value === 'classic'
+  return value === 'modern' || value === 'classic' || value === 'sketch'
 }
 
 /** Читает выбранное оформление; по умолчанию — новый дизайн. */
 export function readTableDesign(): TableDesign {
   try {
     const saved = localStorage.getItem(DESIGN_STORAGE_KEY)
-    return saved === 'classic' ? 'classic' : 'modern'
+    return isTableDesign(saved) ? saved : 'modern'
   } catch {
     return 'modern'
   }

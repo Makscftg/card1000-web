@@ -1,0 +1,1787 @@
+/* ==========================================================================
+   Тысяча — компактный дизайн «Эскиз».
+   Подключается поверх table.css (базовые переменные, карты, drawer, финал).
+   Вся раскладка привязана к виртуальному холсту 390×844 (портрет) или
+   844×390 (ландшафт) через --u. Благодаря этому обычный мобильный режим и
+   «версия для ПК» (где CSS-ширина ~980 px) выглядят на телефоне одинаково.
+   ========================================================================== */
+
+.tt-root.tt-sketch {
+  --u: min(calc(100vw / 390), calc(100dvh / 844));
+  --tts-radius: calc(var(--u) * 13);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, rgba(38, 96, 72, 0.38), transparent 60%),
+    radial-gradient(900px 600px at 50% 110%, rgba(80, 55, 24, 0.14), transparent 55%),
+    linear-gradient(160deg, var(--tt-bg-1), var(--tt-bg-0) 62%);
+}
+
+.tt-sketch .tts-shell {
+  position: relative;
+  width: calc(var(--u) * 390);
+  max-width: 100vw;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------------- шапка ---------------- */
+
+.tt-sketch .tts-header {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  border-bottom: 1px solid rgba(216, 180, 106, 0.16);
+  background: linear-gradient(180deg, rgba(7, 19, 14, 0.97), rgba(7, 24, 17, 0.86));
+}
+
+.tt-sketch .tts-topbar {
+  height: calc(var(--u) * 48);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: 0 calc(var(--u) * 8);
+}
+
+.tt-sketch .tts-brand {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  min-width: 0;
+  margin-right: auto;
+}
+
+.tt-sketch .tts-mark {
+  flex: 0 0 auto;
+  width: calc(var(--u) * 30);
+  height: calc(var(--u) * 30);
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 9);
+  color: #1b150a;
+  font-weight: 900;
+  font-size: calc(var(--u) * 9);
+  letter-spacing: -0.04em;
+  background: linear-gradient(145deg, var(--tt-gold-2), var(--tt-gold) 48%, var(--tt-gold-3));
+  box-shadow: 0 calc(var(--u) * 5) calc(var(--u) * 14) rgba(216, 180, 106, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.tt-sketch .tts-brand-name {
+  font-size: calc(var(--u) * 14);
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.tt-sketch .tts-brand-sub {
+  margin-top: calc(var(--u) * 1.5);
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 7);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.tt-sketch .tts-actions {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+}
+
+.tt-sketch .tts-btn {
+  height: calc(var(--u) * 34);
+  min-width: calc(var(--u) * 34);
+  padding: 0 calc(var(--u) * 8);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: calc(var(--u) * 9);
+  border: 1px solid rgba(216, 180, 106, 0.26);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--tt-text);
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+  white-space: nowrap;
+  transition: 140ms ease;
+}
+
+.tt-sketch .tts-btn:hover {
+  border-color: rgba(216, 180, 106, 0.45);
+  background: rgba(216, 180, 106, 0.1);
+}
+
+.tt-sketch .tts-btn-menu {
+  width: calc(var(--u) * 34);
+  padding: 0;
+  font-size: calc(var(--u) * 18);
+  line-height: 1;
+}
+
+.tt-sketch .tts-btn-menu.is-open {
+  border-color: rgba(216, 180, 106, 0.55);
+  background: rgba(216, 180, 106, 0.14);
+}
+
+.tt-sketch .tts-statusrow {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  min-height: calc(var(--u) * 32);
+  padding: 0 calc(var(--u) * 8) calc(var(--u) * 4);
+  overflow: hidden;
+}
+
+.tt-sketch .tts-pill {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: calc(var(--u) * 28);
+  padding: 0 calc(var(--u) * 8);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  border-radius: calc(var(--u) * 9);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.045);
+  color: var(--tt-text);
+  font-size: calc(var(--u) * 9.5);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tt-sketch .tts-pill > span {
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 9.5);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.tt-sketch .tts-pill > b {
+  font-size: calc(var(--u) * 14);
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--tt-text);
+}
+
+.tt-sketch .tts-pill > em {
+  font-style: normal;
+  font-size: calc(var(--u) * 10);
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #dcebe3;
+  max-width: calc(var(--u) * 62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-sketch .tts-pill-gold {
+  border-color: rgba(216, 180, 106, 0.34);
+  background: rgba(216, 180, 106, 0.1);
+}
+
+.tt-sketch .tts-pill-gold > b {
+  color: var(--tt-gold-2);
+}
+
+.tt-sketch .tts-pill-red {
+  border-color: rgba(240, 106, 120, 0.32);
+  background: rgba(240, 106, 120, 0.1);
+}
+
+.tt-sketch .tts-pill-red > b {
+  color: var(--tt-red);
+  font-size: calc(var(--u) * 16);
+}
+
+.tt-sketch .tts-round {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 9);
+  white-space: nowrap;
+}
+
+/* Выпадающее меню «⋯» */
+
+.tt-sketch .tts-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: transparent;
+}
+
+.tt-sketch .tts-menu {
+  position: absolute;
+  right: calc(var(--u) * 8);
+  top: calc(var(--u) * 44);
+  z-index: 31;
+  width: calc(var(--u) * 212);
+  padding: calc(var(--u) * 6);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 4);
+  border-radius: calc(var(--u) * 12);
+  border: 1px solid rgba(216, 180, 106, 0.28);
+  background: linear-gradient(160deg, #0f261c, #07130e);
+  box-shadow: 0 calc(var(--u) * 16) calc(var(--u) * 40) rgba(0, 0, 0, 0.45);
+}
+
+.tt-sketch .tts-menu-item {
+  min-height: calc(var(--u) * 40);
+  padding: 0 calc(var(--u) * 10);
+  display: flex;
+  align-items: center;
+  border-radius: calc(var(--u) * 9);
+  color: var(--tt-text);
+  font-size: calc(var(--u) * 12);
+  font-weight: 650;
+  text-align: left;
+}
+
+.tt-sketch .tts-menu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.tt-sketch .tts-menu-new {
+  color: var(--tt-gold-2);
+  border: 1px solid rgba(216, 180, 106, 0.24);
+  background: rgba(216, 180, 106, 0.06);
+}
+
+/* ---------------- сцена ---------------- */
+
+.tt-sketch .tts-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 5);
+  padding: calc(var(--u) * 5) calc(var(--u) * 8) 0;
+  overflow: hidden;
+}
+
+.tt-sketch .tts-opps {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: calc(var(--u) * 6);
+  min-height: 0;
+}
+
+.tt-sketch .tts-opps .tt-seat {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.tt-sketch .tts-roundcard {
+  display: none;
+}
+
+.tt-sketch .tts-felt {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(var(--u) * 18);
+  border: 1px solid rgba(216, 180, 106, 0.18);
+  background:
+    radial-gradient(75% 85% at 50% 42%, rgba(42, 132, 94, 0.36), transparent 60%),
+    radial-gradient(90% 100% at 50% 50%, var(--tt-felt-1), var(--tt-felt-2) 55%, var(--tt-felt-3) 100%);
+  box-shadow:
+    inset 0 0 calc(var(--u) * 50) rgba(0, 0, 0, 0.32),
+    0 calc(var(--u) * 14) calc(var(--u) * 34) rgba(0, 0, 0, 0.3);
+}
+
+.tt-sketch .tts-felt::before {
+  content: "";
+  position: absolute;
+  inset: calc(var(--u) * 5);
+  border-radius: calc(var(--u) * 14);
+  border: 1px solid rgba(216, 180, 106, 0.1);
+  pointer-events: none;
+}
+
+.tt-sketch .tts-felt .tt-watermark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -51%);
+  font-size: calc(var(--u) * 120);
+  font-weight: 900;
+  letter-spacing: -0.09em;
+  line-height: 1;
+  color: rgba(3, 20, 13, 0.07);
+  pointer-events: none;
+  user-select: none;
+}
+
+.tt-sketch .tts-self {
+  flex: 0 0 auto;
+  display: flex;
+  min-height: 0;
+}
+
+/* ---------------- карточки игроков ---------------- */
+
+.tt-sketch .tt-seat {
+  position: static;
+  width: auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: calc(var(--u) * 2);
+  padding: calc(var(--u) * 6) calc(var(--u) * 7);
+  border-radius: calc(var(--u) * 13);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(145deg, rgba(22, 46, 36, 0.96), rgba(10, 25, 19, 0.95));
+  box-shadow:
+    0 calc(var(--u) * 7) calc(var(--u) * 18) rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  align-self: stretch;
+}
+
+.tt-sketch .tt-seat-left,
+.tt-sketch .tt-seat-right,
+.tt-sketch .tt-seat-extra,
+.tt-sketch .tt-seat-self {
+  left: auto;
+  right: auto;
+  top: auto;
+  bottom: auto;
+}
+
+.tt-sketch .tt-seat.is-active {
+  border-color: rgba(216, 180, 106, 0.6);
+  box-shadow:
+    0 0 0 1px rgba(216, 180, 106, 0.2),
+    0 0 calc(var(--u) * 20) rgba(216, 180, 106, 0.14),
+    0 calc(var(--u) * 8) calc(var(--u) * 18) rgba(0, 0, 0, 0.26);
+}
+
+.tt-sketch .tt-seat-head {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  min-width: 0;
+}
+
+.tt-sketch .tt-avatar {
+  flex: 0 0 calc(var(--u) * 32);
+  width: calc(var(--u) * 32);
+  height: calc(var(--u) * 32);
+  min-width: calc(var(--u) * 32);
+  min-height: calc(var(--u) * 32);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: calc(var(--u) * 9);
+  font-weight: 800;
+}
+
+.tt-sketch .tt-seat-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tt-sketch .tt-seat-top {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 4);
+  min-width: 0;
+}
+
+.tt-sketch .tt-seat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--tt-text);
+}
+
+.tt-sketch .tt-turn-dot {
+  flex: 0 0 calc(var(--u) * 6);
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  margin-left: auto;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.tt-sketch .tt-turn-dot.is-on {
+  background: var(--tt-green);
+  box-shadow: 0 0 0 calc(var(--u) * 3) rgba(88, 214, 141, 0.14), 0 0 calc(var(--u) * 8) rgba(88, 214, 141, 0.65);
+}
+
+.tt-sketch .tt-seat-score {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 1);
+  margin-top: calc(var(--u) * 1);
+  line-height: 1.05;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-sketch .tt-score-round {
+  color: #fff;
+  font-size: calc(var(--u) * 15);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.tt-sketch .tt-score-sep {
+  color: #8ea69a;
+  font-size: calc(var(--u) * 11);
+  font-weight: 600;
+}
+
+.tt-sketch .tt-score-total {
+  color: #bcd0c6;
+  font-size: calc(var(--u) * 12);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.tt-sketch .tt-seat-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1) calc(var(--u) * 6);
+  color: #b9cdc2;
+  font-size: calc(var(--u) * 9);
+  line-height: 1.2;
+  font-weight: 600;
+}
+
+.tt-sketch .tt-seat-statuses:empty,
+.tt-sketch .tt-seat-marks:empty {
+  display: none;
+}
+
+.tt-sketch .tt-seat-status {
+  white-space: nowrap;
+}
+
+.tt-sketch .tt-seat-status.is-turn {
+  color: #c9f7db;
+  font-weight: 700;
+}
+
+.tt-sketch .tt-seat-status.is-gold {
+  color: #ffe1a8;
+}
+
+.tt-sketch .tt-seat-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 3) calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 2);
+  height: calc(var(--u) * 17);
+  padding: 0 calc(var(--u) * 5);
+  border-radius: calc(var(--u) * 5);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(255, 255, 255, 0.055);
+  color: #dcebe3;
+  font-size: calc(var(--u) * 9);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-sketch .tt-mark .tt-rm-bolt {
+  width: auto;
+  height: auto;
+  font-size: calc(var(--u) * 12);
+  line-height: 1;
+}
+
+.tt-sketch .tt-mark-wo-glyph {
+  font-size: calc(var(--u) * 11);
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  color: #8fb8ff;
+}
+
+.tt-sketch .tt-mark .tt-rm-barrel {
+  width: calc(var(--u) * 8);
+  height: calc(var(--u) * 10);
+}
+
+/* Своя карточка в нижней полосе */
+
+.tt-sketch .tts-self .tt-seat {
+  flex: 1 1 auto;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 2) calc(var(--u) * 7);
+  padding: calc(var(--u) * 4) calc(var(--u) * 9);
+  border-radius: calc(var(--u) * 13);
+}
+
+.tt-sketch .tts-self .tt-seat-self.is-active {
+  border-color: rgba(88, 214, 141, 0.6);
+  box-shadow:
+    0 0 0 1px rgba(88, 214, 141, 0.2),
+    0 0 calc(var(--u) * 20) rgba(88, 214, 141, 0.14);
+}
+
+.tt-sketch .tts-self .tt-seat-head {
+  flex: 1 1 auto;
+  gap: calc(var(--u) * 7);
+}
+
+.tt-sketch .tts-self .tt-avatar {
+  flex-basis: calc(var(--u) * 28);
+  width: calc(var(--u) * 28);
+  height: calc(var(--u) * 28);
+  min-width: calc(var(--u) * 28);
+  min-height: calc(var(--u) * 28);
+  font-size: calc(var(--u) * 8);
+}
+
+.tt-sketch .tts-self .tt-seat-body {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 calc(var(--u) * 7);
+}
+
+.tt-sketch .tts-self .tt-seat-top {
+  flex: 1 1 auto;
+}
+
+.tt-sketch .tts-self .tt-seat-name {
+  font-size: calc(var(--u) * 12);
+}
+
+.tt-sketch .tts-self .tt-seat-score {
+  margin-top: 0;
+}
+
+.tt-sketch .tts-self .tt-score-round {
+  font-size: calc(var(--u) * 18);
+}
+
+.tt-sketch .tts-self .tt-score-total {
+  font-size: calc(var(--u) * 14);
+}
+
+.tt-sketch .tts-self .tt-seat-statuses {
+  flex: 0 0 100%;
+  padding-left: calc(var(--u) * 35);
+  font-size: calc(var(--u) * 8.5);
+}
+
+/* ---------------- центральные зоны ---------------- */
+
+.tt-sketch .tt-zones {
+  --tts-tc-w: calc(var(--u) * 76);
+  --tts-tc-h: calc(var(--u) * 106);
+  position: static;
+  left: auto;
+  top: auto;
+  transform: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-areas:
+    "head head"
+    "left right"
+    "me me";
+  justify-items: center;
+  align-items: center;
+  align-content: center;
+  gap: calc(var(--u) * 2) calc(var(--u) * 10);
+  padding: calc(var(--u) * 2) calc(var(--u) * 6) calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-trick-head {
+  grid-area: head;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 1);
+  padding: calc(var(--u) * 2) calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 10);
+  border: 1px solid rgba(216, 180, 106, 0.22);
+  background: rgba(5, 18, 13, 0.56);
+}
+
+.tt-sketch .tt-trick-head-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 1) calc(var(--u) * 8);
+}
+
+.tt-sketch .tt-trick-title {
+  color: #eaf4ee;
+  font-size: calc(var(--u) * 10);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tt-sketch .tt-trick-points {
+  color: var(--tt-gold-2);
+  font-size: calc(var(--u) * 11);
+  font-weight: 800;
+}
+
+.tt-sketch .tt-trick-lead {
+  color: #c3d6cb;
+  font-size: calc(var(--u) * 9.5);
+  font-weight: 600;
+  text-align: center;
+}
+
+.tt-sketch .tt-slot {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 1.5);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.tt-sketch .tt-slot-left { grid-area: left; }
+.tt-sketch .tt-slot-right { grid-area: right; }
+.tt-sketch .tt-slot-me { grid-area: me; }
+.tt-sketch .tt-slot-extra { grid-column: 1 / -1; }
+
+.tt-sketch .tt-zones[data-phase="bidding"] .tt-slot,
+.tt-sketch .tt-zones[data-phase="give_cards"] .tt-slot-left,
+.tt-sketch .tt-zones[data-phase="give_cards"] .tt-slot-right {
+  width: var(--tts-tc-w);
+}
+
+.tt-sketch .tt-slot.is-winning .tt-slot-card {
+  box-shadow: 0 0 0 calc(var(--u) * 2) var(--tt-gold), 0 0 calc(var(--u) * 18) rgba(216, 180, 106, 0.35);
+  border-radius: calc(var(--u) * 8);
+}
+
+.tt-sketch .tt-slot-who {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 3);
+  max-width: 100%;
+  height: calc(var(--u) * 16);
+  padding: 0 calc(var(--u) * 6) 0 calc(var(--u) * 2);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(6, 18, 13, 0.72);
+  color: #dcebe3;
+  font-size: calc(var(--u) * 8.5);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tt-sketch .tt-slot-who > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-sketch .tt-slot-avatar {
+  flex: 0 0 calc(var(--u) * 12);
+  width: calc(var(--u) * 12);
+  height: calc(var(--u) * 12);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: calc(var(--u) * 6);
+  font-weight: 800;
+}
+
+.tt-sketch .tt-slot-card {
+  width: var(--tts-tc-w);
+  height: var(--tts-tc-h);
+  padding: 0 calc(var(--u) * 3);
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 8);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(3, 14, 10, 0.34);
+  color: #b9cdc2;
+  font-size: calc(var(--u) * 8);
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.tt-sketch .tt-slot-card.has-card {
+  border-color: transparent;
+  background: transparent;
+}
+
+.tt-sketch .tt-slot-card.tt-slot-back {
+  border-width: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.tt-sketch .tt-slot-card > .tt-card {
+  width: var(--tts-tc-w);
+  height: var(--tts-tc-h);
+  border-radius: calc(var(--u) * 8);
+}
+
+.tt-sketch .tt-slot-card > .tt-card .tt-corner {
+  left: calc(var(--u) * 5);
+  top: calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-slot-card > .tt-card .tt-corner-b {
+  left: auto;
+  top: auto;
+  right: calc(var(--u) * 5);
+  bottom: calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-slot-card > .tt-card .tt-corner b {
+  font-size: calc(var(--u) * 14);
+}
+
+.tt-sketch .tt-slot-card > .tt-card .tt-corner i {
+  font-size: calc(var(--u) * 11);
+}
+
+.tt-sketch .tt-slot-card > .tt-card .tt-big-suit {
+  font-size: calc(var(--u) * 26);
+}
+
+.tt-sketch .tt-slot-card.tt-slot-back > .tt-card-back {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--u) * 8);
+  font-size: calc(var(--u) * 11);
+}
+
+.tt-sketch .tt-slot-tag {
+  min-height: calc(var(--u) * 9);
+  color: #a9bdb2;
+  font-size: calc(var(--u) * 7);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.tt-sketch .tt-slot.is-winning .tt-slot-tag {
+  color: var(--tt-gold-2);
+}
+
+/* Торги */
+
+.tt-sketch .tt-bid-zone {
+  width: 100%;
+  height: calc(var(--u) * 64);
+  padding: calc(var(--u) * 3);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 1);
+  border-radius: calc(var(--u) * 9);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(3, 14, 10, 0.24);
+  text-align: center;
+}
+
+.tt-sketch .tt-bid-zone.is-active {
+  border-style: solid;
+  border-color: rgba(88, 214, 141, 0.55);
+  background: rgba(88, 214, 141, 0.07);
+}
+
+.tt-sketch .tt-bid-zone.is-bid {
+  border-style: solid;
+  border-color: rgba(121, 169, 255, 0.38);
+  background: rgba(121, 169, 255, 0.07);
+}
+
+.tt-sketch .tt-bid-zone.is-pass {
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.tt-sketch .tt-bid-amount {
+  color: var(--tt-gold-2);
+  font-size: calc(var(--u) * 18);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-sketch .tt-bid-said-pass {
+  color: #ff9aa5;
+  font-size: calc(var(--u) * 13);
+  font-weight: 700;
+}
+
+.tt-sketch .tt-bid-wait {
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 8.5);
+  line-height: 1.2;
+  padding: 0 calc(var(--u) * 2);
+}
+
+.tt-sketch .tt-bid-sub {
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 8);
+}
+
+/* Передача карт */
+
+.tt-sketch .tt-give-zone {
+  width: var(--tts-tc-w);
+  height: var(--tts-tc-h);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 8);
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  background: rgba(3, 14, 10, 0.24);
+  color: var(--tt-muted-2);
+  font-size: calc(var(--u) * 9);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.tt-sketch .tt-give-zone > .tt-card {
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--u) * 8);
+}
+
+.tt-sketch .tt-give-zone > .tt-card .tt-corner {
+  left: calc(var(--u) * 5);
+  top: calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-give-zone > .tt-card .tt-corner-b {
+  left: auto;
+  top: auto;
+  right: calc(var(--u) * 5);
+  bottom: calc(var(--u) * 4);
+}
+
+.tt-sketch .tt-give-zone > .tt-card .tt-corner b {
+  font-size: calc(var(--u) * 14);
+}
+
+.tt-sketch .tt-give-zone > .tt-card .tt-corner i {
+  font-size: calc(var(--u) * 11);
+}
+
+.tt-sketch .tt-give-zone > .tt-card .tt-big-suit {
+  font-size: calc(var(--u) * 26);
+}
+
+.tt-sketch .tt-slot-value {
+  color: var(--tt-gold-2);
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---------------- док действий ---------------- */
+
+.tt-sketch .tts-bottom {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  z-index: 18;
+}
+
+.tt-sketch .tts-dock {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  width: auto;
+  padding: calc(var(--u) * 5) calc(var(--u) * 8) 0;
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 5);
+}
+
+.tt-sketch .tts-dock .tt-panel {
+  padding: calc(var(--u) * 6) calc(var(--u) * 9);
+  border-radius: calc(var(--u) * 13);
+  border: 1px solid rgba(216, 180, 106, 0.24);
+  background:
+    linear-gradient(180deg, rgba(216, 180, 106, 0.09), rgba(8, 22, 16, 0.55)),
+    rgba(9, 24, 18, 0.86);
+  box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 24) rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 3);
+  min-height: 0;
+}
+
+.tt-sketch .tts-dock .tt-summary-top,
+.tt-sketch .tts-dock .tt-summary-lead,
+.tt-sketch .tts-dock .tt-summary-bar {
+  display: none;
+}
+
+.tt-sketch .tts-dock .tt-dock-head {
+  display: flex;
+  align-items: baseline;
+  gap: calc(var(--u) * 6);
+  min-height: calc(var(--u) * 22);
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 10);
+}
+
+.tt-sketch .tts-dock .tt-dock-title {
+  margin-right: 0;
+  color: var(--tt-gold-2);
+  font-size: calc(var(--u) * 9);
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.tt-sketch .tts-dock .tt-dock-head b {
+  color: var(--tt-text);
+  font-size: calc(var(--u) * 18);
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-sketch .tts-dock .tt-dock-who {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #d3e2da;
+  font-size: calc(var(--u) * 10);
+  font-weight: 600;
+}
+
+.tt-sketch .tts-dock .tt-bid-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: calc(var(--u) * 5);
+  margin-top: calc(var(--u) * 2);
+}
+
+.tt-sketch .tts-dock .tt-bid-btn {
+  flex: 0 0 auto;
+  min-width: calc(var(--u) * 44);
+  height: calc(var(--u) * 38);
+  padding: 0 calc(var(--u) * 8);
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+  color: #f3f8f5;
+  font-size: calc(var(--u) * 13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: 140ms ease;
+}
+
+.tt-sketch .tts-dock .tt-bid-btn:hover:not(:disabled) {
+  border-color: rgba(216, 180, 106, 0.5);
+  background: rgba(216, 180, 106, 0.12);
+}
+
+.tt-sketch .tts-dock .tt-bid-btn.is-on {
+  border-color: rgba(216, 180, 106, 0.7);
+  background: rgba(216, 180, 106, 0.18);
+  color: var(--tt-gold-2);
+}
+
+.tt-sketch .tts-dock .tt-bid-btn.tt-bid-pass {
+  flex: 0 0 auto;
+  min-width: calc(var(--u) * 54);
+  height: calc(var(--u) * 38);
+  padding: 0 calc(var(--u) * 10);
+  color: #ffd7db;
+  font-size: calc(var(--u) * 12);
+  border-color: rgba(240, 106, 120, 0.4);
+  background: rgba(240, 106, 120, 0.14);
+}
+
+.tt-sketch .tts-dock .tt-dock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  margin-top: calc(var(--u) * 2);
+}
+
+.tt-sketch .tts-dock .tt-bid-foot {
+  margin-top: calc(var(--u) * 2);
+}
+
+.tt-sketch .tts-dock .tt-hint {
+  margin-top: calc(var(--u) * 2);
+  color: #b9cdc2;
+  font-size: calc(var(--u) * 9.5);
+  line-height: 1.3;
+  text-align: center;
+}
+
+.tt-sketch .tts-dock .tt-bid-foot .tt-hint {
+  margin-top: 0;
+  text-align: left;
+}
+
+.tt-sketch .tts-dock .tt-action {
+  height: calc(var(--u) * 38);
+  padding: 0 calc(var(--u) * 12);
+  border-radius: calc(var(--u) * 9);
+  color: #fff;
+  font-size: calc(var(--u) * 12);
+  font-weight: 700;
+  transition: 140ms ease;
+}
+
+.tt-sketch .tts-dock .tt-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.tt-sketch .tts-dock .tt-select {
+  height: calc(var(--u) * 38);
+  padding: 0 calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 9);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 25, 19, 0.9);
+  color: var(--tt-text);
+  font-size: calc(var(--u) * 12);
+}
+
+.tt-sketch .tts-dock .tt-marriage {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 5);
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 10);
+}
+
+.tt-sketch .tts-dock .tt-seg {
+  height: calc(var(--u) * 28);
+  padding: 0 calc(var(--u) * 8);
+  border-radius: calc(var(--u) * 6);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 10);
+  font-weight: 700;
+}
+
+.tt-sketch .tts-dock .tt-seg.is-on {
+  background: #b98a34;
+  color: #fff;
+}
+
+.tt-sketch .tts-dock .tt-turn-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 6);
+  height: calc(var(--u) * 36);
+  padding: 0 calc(var(--u) * 12);
+  border-radius: 999px;
+  border: 1px solid rgba(88, 214, 141, 0.28);
+  background: rgba(88, 214, 141, 0.09);
+  color: #c9f7db;
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+}
+
+.tt-sketch .tts-dock .tt-pulse {
+  flex: 0 0 calc(var(--u) * 6);
+  width: calc(var(--u) * 6);
+  height: calc(var(--u) * 6);
+  border-radius: 50%;
+  background: var(--tt-green);
+  box-shadow: 0 0 0 calc(var(--u) * 3) rgba(88, 214, 141, 0.12);
+}
+
+/* ---------------- рука ---------------- */
+
+.tt-sketch .tts-hand-zone {
+  flex: 0 0 auto;
+  padding: calc(var(--u) * 2) calc(var(--u) * 8) calc(var(--u) * 10 + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1);
+  background: linear-gradient(180deg, transparent, rgba(4, 12, 9, 0.65));
+}
+
+.tt-sketch .tts-hand-head {
+  height: calc(var(--u) * 22);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(var(--u) * 8);
+  padding: 0 calc(var(--u) * 2);
+}
+
+.tt-sketch .tts-hand-title {
+  font-size: calc(var(--u) * 11);
+  font-weight: 700;
+}
+
+.tt-sketch .tts-hand-title > span {
+  margin-left: calc(var(--u) * 5);
+  color: var(--tt-muted);
+  font-size: calc(var(--u) * 9);
+  font-weight: 500;
+}
+
+.tt-sketch .tts-order {
+  height: calc(var(--u) * 22);
+  padding: 0 calc(var(--u) * 7);
+  border-radius: calc(var(--u) * 6);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d3e2da;
+  font-size: calc(var(--u) * 9);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tt-sketch .tts-hand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 4);
+  padding: calc(var(--u) * 1) 0 0;
+  overflow: visible;
+}
+
+.tt-sketch .tts-hand-row {
+  flex: 0 0 auto;
+  height: calc(var(--u) * 94);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: calc(var(--u) * 7);
+}
+
+.tt-sketch .tts-hand-suit {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+}
+
+.tt-sketch .tts-hand-suit .tts-hcard + .tts-hcard {
+  margin-left: calc((3 - var(--tts-row-overlap, 0)) * var(--u));
+}
+
+.tt-root.tt-sketch .tts-hcard {
+  position: relative;
+  flex: 0 0 auto;
+  width: calc(var(--u) * 60);
+  height: calc(var(--u) * 94);
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--u) * 8);
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.92), transparent 28%),
+    linear-gradient(160deg, #fffdf7, #f2eee3);
+  border: 1px solid rgba(20, 24, 20, 0.14);
+  color: #171a18;
+  box-shadow: 0 calc(var(--u) * 5) calc(var(--u) * 12) rgba(0, 0, 0, 0.28);
+  font-family: Georgia, "Times New Roman", serif;
+  z-index: 1;
+  transition: transform 140ms ease, opacity 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+}
+
+.tt-sketch .tts-hcard .tt-corner {
+  left: calc(var(--u) * 5);
+  top: calc(var(--u) * 4);
+}
+
+.tt-sketch .tts-hcard .tt-corner-b {
+  left: auto;
+  top: auto;
+  right: calc(var(--u) * 5);
+  bottom: calc(var(--u) * 4);
+  transform: rotate(180deg);
+}
+
+.tt-sketch .tts-hcard .tt-corner b {
+  font-size: calc(var(--u) * 14);
+  letter-spacing: -0.04em;
+  line-height: 0.88;
+}
+
+.tt-sketch .tts-hcard .tt-corner i {
+  margin-top: calc(var(--u) * 1.5);
+  font-style: normal;
+  font-size: calc(var(--u) * 10.5);
+}
+
+.tt-sketch .tts-hcard .tt-big-suit {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  transform: translate(-50%, -50%);
+  font-size: calc(var(--u) * 26);
+  line-height: 1;
+  opacity: 0.95;
+}
+
+.tt-root.tt-sketch .tts-hcard.is-playable {
+  outline: calc(var(--u) * 1.5) solid rgba(88, 214, 141, 0.65);
+  box-shadow: 0 0 0 calc(var(--u) * 3) rgba(88, 214, 141, 0.12), 0 calc(var(--u) * 5) calc(var(--u) * 12) rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+}
+
+.tt-root.tt-sketch .tts-hcard.is-playable:hover {
+  transform: translateY(calc(var(--u) * -8));
+  z-index: 5;
+}
+
+.tt-root.tt-sketch .tts-hcard.is-locked {
+  opacity: 0.72;
+  filter: saturate(0.78);
+  cursor: default;
+}
+
+.tt-root.tt-sketch .tts-hcard.is-assigned {
+  opacity: 0.28;
+  outline: calc(var(--u) * 2) solid rgba(88, 214, 141, 0.7);
+}
+
+.tt-root.tt-sketch .tts-hcard.is-pending {
+  transform: translateY(calc(var(--u) * -8));
+  outline: calc(var(--u) * 2.5) solid var(--tt-gold);
+  box-shadow: 0 0 0 calc(var(--u) * 4) rgba(216, 180, 106, 0.14), 0 calc(var(--u) * 10) calc(var(--u) * 18) rgba(0, 0, 0, 0.34);
+  z-index: 6;
+}
+
+.tt-sketch .tts-hcard .tt-pt {
+  display: none;
+}
+
+/* ---------------- уведомления, drawer, финал ---------------- */
+
+.tt-sketch .tts-alert {
+  position: fixed;
+  left: 50%;
+  top: 8px;
+  z-index: 70;
+  transform: translateX(-50%);
+  width: min(92vw, 560px);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(42, 13, 18, 0.96);
+  color: #ffd8dc;
+  font-size: 14px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.tt-sketch .tts-alert button {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 216, 220, 0.35);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tt-sketch .tt-redeal-toasts {
+  top: 8px;
+  width: 360px;
+  max-width: 94vw;
+  transform: none;
+  left: 50%;
+  margin-left: calc(var(--u) * -180);
+  zoom: var(--tts-ui-scale, 1);
+}
+
+/* Панели drawer и финала масштабируются целиком через zoom (uiScale из JS),
+   чтобы Tailwind-классы внутри правил не оставались мелкими в режиме ПК. */
+.tt-sketch .tt-drawer-panel {
+  width: 360px;
+  max-width: none;
+  padding: 20px 16px;
+  zoom: var(--tts-ui-scale, 1);
+}
+
+.tt-sketch .tt-final-card {
+  width: 350px;
+  max-width: none;
+  padding: 20px 18px;
+  zoom: var(--tts-ui-scale, 1);
+}
+
+.tt-sketch .tt-final-actions {
+  flex-direction: column-reverse;
+}
+
+/* ---------------- ландшафт ---------------- */
+
+@media (min-aspect-ratio: 4 / 3) {
+  .tt-root.tt-sketch {
+    --u: min(calc(100vw / 844), calc(100dvh / 390));
+  }
+
+  .tt-sketch .tts-shell {
+    width: calc(var(--u) * 844);
+    display: grid;
+    grid-template-columns: calc(var(--u) * 142) minmax(0, 1fr) calc(var(--u) * 174);
+    grid-template-rows: calc(var(--u) * 40) minmax(0, 1fr) calc(var(--u) * 108);
+    grid-template-areas:
+      "head head head"
+      "stage stage dock"
+      "hand hand hand";
+  }
+
+  .tt-sketch .tts-header {
+    grid-area: head;
+    height: calc(var(--u) * 40);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "brand status actions";
+    align-items: center;
+    gap: calc(var(--u) * 6);
+    padding: 0 calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tts-topbar {
+    display: contents;
+  }
+
+  .tt-sketch .tts-brand {
+    grid-area: brand;
+    margin-right: 0;
+    gap: calc(var(--u) * 5);
+  }
+
+  .tt-sketch .tts-brand-sub {
+    display: none;
+  }
+
+  .tt-sketch .tts-mark {
+    width: calc(var(--u) * 26);
+    height: calc(var(--u) * 26);
+    border-radius: calc(var(--u) * 8);
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-brand-name {
+    font-size: calc(var(--u) * 13);
+  }
+
+  .tt-sketch .tts-actions {
+    grid-area: actions;
+    gap: calc(var(--u) * 4);
+  }
+
+  .tt-sketch .tts-btn {
+    height: calc(var(--u) * 28);
+    min-width: calc(var(--u) * 28);
+    padding: 0 calc(var(--u) * 8);
+    border-radius: calc(var(--u) * 8);
+    font-size: calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tts-btn-menu {
+    width: calc(var(--u) * 28);
+    padding: 0;
+    font-size: calc(var(--u) * 16);
+  }
+
+  .tt-sketch .tts-statusrow {
+    grid-area: status;
+    justify-content: center;
+    gap: calc(var(--u) * 5);
+    min-height: 0;
+    padding: 0;
+  }
+
+  .tt-sketch .tts-pill {
+    height: calc(var(--u) * 26);
+    padding: 0 calc(var(--u) * 7);
+    gap: calc(var(--u) * 3);
+    border-radius: calc(var(--u) * 8);
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .tt-sketch .tts-pill > span {
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .tt-sketch .tts-pill > b {
+    font-size: calc(var(--u) * 12);
+  }
+
+  .tt-sketch .tts-pill > em {
+    font-size: calc(var(--u) * 9);
+    max-width: calc(var(--u) * 58);
+  }
+
+  .tt-sketch .tts-pill-red > b {
+    font-size: calc(var(--u) * 14);
+  }
+
+  .tt-sketch .tts-round {
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .tt-sketch .tts-menu {
+    right: calc(var(--u) * 10);
+    top: calc(var(--u) * 36);
+    width: calc(var(--u) * 190);
+  }
+
+  .tt-sketch .tts-menu-item {
+    min-height: calc(var(--u) * 34);
+    font-size: calc(var(--u) * 11);
+  }
+
+  /* сцена: слева соперники и вы, справа стол */
+  .tt-sketch .tts-stage {
+    grid-area: stage;
+    display: grid;
+    grid-template-columns: calc(var(--u) * 136) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "opps felt"
+      "self felt";
+    gap: calc(var(--u) * 5) calc(var(--u) * 6);
+    padding: calc(var(--u) * 5) 0 0 calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-opps {
+    grid-area: opps;
+    flex-direction: column;
+    gap: calc(var(--u) * 5);
+    align-items: stretch;
+  }
+
+  .tt-sketch .tts-felt {
+    grid-area: felt;
+    border-radius: calc(var(--u) * 16);
+  }
+
+  .tt-sketch .tts-self {
+    grid-area: self;
+  }
+
+  .tt-sketch .tts-roundcard {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: calc(var(--u) * 2);
+    padding: calc(var(--u) * 6) calc(var(--u) * 7);
+    border-radius: calc(var(--u) * 13);
+    border: 1px solid rgba(216, 180, 106, 0.16);
+    background: rgba(9, 24, 18, 0.55);
+    color: #b9cdc2;
+    font-size: calc(var(--u) * 8.5);
+    line-height: 1.25;
+  }
+
+  .tt-sketch .tts-roundcard-title {
+    color: var(--tt-gold-2);
+    font-size: calc(var(--u) * 7.5);
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .tt-sketch .tts-opps .tt-seat {
+    flex: 0 0 auto;
+    padding: calc(var(--u) * 5) calc(var(--u) * 6);
+    gap: calc(var(--u) * 1.5);
+  }
+
+  .tt-sketch .tts-opps .tt-avatar {
+    flex-basis: calc(var(--u) * 26);
+    width: calc(var(--u) * 26);
+    height: calc(var(--u) * 26);
+    min-width: calc(var(--u) * 26);
+    min-height: calc(var(--u) * 26);
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-opps .tt-seat-name {
+    font-size: calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tts-opps .tt-score-round {
+    font-size: calc(var(--u) * 13);
+  }
+
+  .tt-sketch .tts-opps .tt-score-total {
+    font-size: calc(var(--u) * 11);
+  }
+
+  .tt-sketch .tts-opps .tt-seat-statuses {
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-opps .tt-mark {
+    height: calc(var(--u) * 15);
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-self .tt-seat {
+    padding: calc(var(--u) * 4) calc(var(--u) * 7);
+  }
+
+  .tt-sketch .tts-self .tt-seat-statuses {
+    padding-left: 0;
+  }
+
+  /* стол в ландшафте компактнее */
+  .tt-sketch .tts-felt {
+    padding: calc(var(--u) * 3) calc(var(--u) * 5);
+  }
+
+  .tt-sketch .tt-zones {
+    --tts-tc-w: calc(var(--u) * 58);
+    --tts-tc-h: calc(var(--u) * 80);
+    gap: calc(var(--u) * 1) calc(var(--u) * 10);
+    padding: calc(var(--u) * 1) calc(var(--u) * 4);
+  }
+
+  .tt-sketch .tt-trick-head {
+    padding: calc(var(--u) * 1.5) calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tt-trick-title {
+    font-size: calc(var(--u) * 9);
+  }
+
+  .tt-sketch .tt-trick-points {
+    font-size: calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tt-trick-lead {
+    display: none;
+  }
+
+  .tt-sketch .tt-slot-who {
+    height: calc(var(--u) * 14);
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tt-slot-tag {
+    min-height: calc(var(--u) * 8);
+    font-size: calc(var(--u) * 7);
+  }
+
+  .tt-sketch .tt-slot-card > .tt-card .tt-corner b,
+  .tt-sketch .tt-give-zone > .tt-card .tt-corner b {
+    font-size: calc(var(--u) * 12);
+  }
+
+  .tt-sketch .tt-slot-card > .tt-card .tt-corner i,
+  .tt-sketch .tt-give-zone > .tt-card .tt-corner i {
+    font-size: calc(var(--u) * 9.5);
+  }
+
+  .tt-sketch .tt-slot-card > .tt-card .tt-big-suit,
+  .tt-sketch .tt-give-zone > .tt-card .tt-big-suit {
+    font-size: calc(var(--u) * 21);
+  }
+
+  .tt-sketch .tt-bid-zone {
+    height: calc(var(--u) * 48);
+  }
+
+  .tt-sketch .tt-bid-amount {
+    font-size: calc(var(--u) * 16);
+  }
+
+  .tt-sketch .tt-bid-wait {
+    font-size: calc(var(--u) * 8);
+  }
+
+  /* нижняя зона: рука на всю ширину, док — правая колонка */
+  .tt-sketch .tts-bottom {
+    display: contents;
+  }
+
+  .tt-sketch .tts-dock {
+    grid-area: dock;
+    padding: calc(var(--u) * 5) calc(var(--u) * 8) 0 0;
+    min-height: 0;
+    overflow: hidden;
+    justify-content: flex-start;
+  }
+
+  .tt-sketch .tts-dock .tt-panel {
+    padding: calc(var(--u) * 5) calc(var(--u) * 7);
+    border-radius: calc(var(--u) * 12);
+  }
+
+  .tt-sketch .tts-dock .tt-dock-head {
+    min-height: calc(var(--u) * 18);
+    gap: calc(var(--u) * 4);
+  }
+
+  .tt-sketch .tts-dock .tt-dock-title {
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .tt-sketch .tts-dock .tt-dock-head b {
+    font-size: calc(var(--u) * 15);
+  }
+
+  .tt-sketch .tts-dock .tt-dock-who {
+    font-size: calc(var(--u) * 9);
+  }
+
+  .tt-sketch .tts-dock .tt-bid-grid {
+    gap: calc(var(--u) * 4);
+  }
+
+  .tt-sketch .tts-dock .tt-bid-btn {
+    min-width: calc(var(--u) * 38);
+    height: calc(var(--u) * 32);
+    padding: 0 calc(var(--u) * 6);
+    border-radius: calc(var(--u) * 8);
+    font-size: calc(var(--u) * 11.5);
+  }
+
+  .tt-sketch .tts-dock .tt-bid-btn.tt-bid-pass {
+    min-width: calc(var(--u) * 46);
+    height: calc(var(--u) * 32);
+    font-size: calc(var(--u) * 11);
+  }
+
+  .tt-sketch .tts-dock .tt-action,
+  .tt-sketch .tts-dock .tt-select {
+    height: calc(var(--u) * 32);
+    font-size: calc(var(--u) * 11);
+  }
+
+  .tt-sketch .tts-dock .tt-action {
+    padding: 0 calc(var(--u) * 9);
+  }
+
+  .tt-sketch .tts-dock .tt-seg {
+    height: calc(var(--u) * 24);
+    font-size: calc(var(--u) * 9);
+  }
+
+  .tt-sketch .tts-dock .tt-marriage {
+    font-size: calc(var(--u) * 9);
+  }
+
+  .tt-sketch .tts-dock .tt-hint {
+    font-size: calc(var(--u) * 8.5);
+  }
+
+  .tt-sketch .tts-dock .tt-turn-banner {
+    height: calc(var(--u) * 32);
+    font-size: calc(var(--u) * 10);
+    padding: 0 calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tts-hand-zone {
+    grid-area: hand;
+    padding: calc(var(--u) * 2) calc(var(--u) * 8) calc(var(--u) * 6 + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+  }
+
+  .tt-sketch .tts-hand-head {
+    height: calc(var(--u) * 18);
+  }
+
+  .tt-sketch .tts-hand-title {
+    font-size: calc(var(--u) * 10);
+  }
+
+  .tt-sketch .tts-hand-title > span {
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-order {
+    height: calc(var(--u) * 18);
+    font-size: calc(var(--u) * 8);
+  }
+
+  .tt-sketch .tts-hand {
+    gap: 0;
+    padding: 0;
+  }
+
+  .tt-sketch .tts-hand-row {
+    height: calc(var(--u) * 84);
+    gap: calc(var(--u) * 6);
+  }
+
+  .tt-root.tt-sketch .tts-hcard {
+    height: calc(var(--u) * 84);
+    border-radius: calc(var(--u) * 7);
+  }
+
+  .tt-sketch .tts-hcard .tt-corner b {
+    font-size: calc(var(--u) * 13);
+  }
+
+  .tt-sketch .tts-hcard .tt-corner i {
+    font-size: calc(var(--u) * 9.5);
+  }
+
+  .tt-sketch .tts-hcard .tt-big-suit {
+    font-size: calc(var(--u) * 23);
+  }
+}

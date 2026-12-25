@@ -16,7 +16,7 @@ import {
   type RedealNotice,
   type RedealNotificationMode,
 } from '../local/redealNotifications'
-import { DESIGN_OPTIONS, type TableDesign } from '../local/design'
+import { DESIGN_OPTIONS, isTableDesign, type TableDesign } from '../local/design'
 
 interface GameTableProps {
   gameState: GameState
@@ -1287,7 +1287,7 @@ export default function GameTable({
                     value={design}
                     onChange={e => {
                       const value = e.target.value
-                      if ((value === 'modern' || value === 'classic') && onDesignChange) {
+                      if (isTableDesign(value) && onDesignChange) {
                         onDesignChange(value)
                       }
                     }}
@@ -1297,7 +1297,7 @@ export default function GameTable({
                     ))}
                   </select>
                   <p className="tt-redeal-pref-hint">
-                    «Новый» — современный стол (по умолчанию), «Классический» — прежнее оформление.
+                    «Новый» — современный стол, «Классический» — прежнее оформление, «Компактный» — масштабируемый стол по эскизам для телефона.
                     Выбор сохраняется и применяется сразу.
                   </p>
                 </div>
