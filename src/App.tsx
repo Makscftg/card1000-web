@@ -1,7 +1,15 @@
 import { useState } from 'react'
 import SetupPage from './pages/SetupPage'
 import GameTable from './pages/GameTable'
+import GameTableClassic from './pages/GameTableClassic'
 import ErrorBoundary from './components/ErrorBoundary'
+import modernTableCss from './table.css?inline'
+import classicTableCss from './table-classic.css?inline'
+import {
+  readTableDesign,
+  writeTableDesign,
+  type TableDesign,
+} from './local/design'
 import { useLocalGame } from './local/useLocalGame'
 import {
   clearSavedGame,
@@ -21,9 +29,13 @@ type Session = LocalGameConfig & { resume?: ResumeData }
 function GameScreen({
   session,
   onExit,
+  design,
+  onDesignChange,
 }: {
   session: Session
   onExit: () => void
+  design: TableDesign
+  onDesignChange: (design: TableDesign) => void
 }) {
   const game = useLocalGame(session, session.resume)
   const [initialLogCount] = useState(() =>
@@ -40,8 +52,9 @@ function GameScreen({
     onExit()
   }
 
+  const TableComponent = design === 'classic' ? GameTableClassic : GameTable
   return (
-    <GameTable
+    <TableComponent
       gameState={game.state}
       meId={game.meId}
       actions={game.actions}
@@ -51,6 +64,8 @@ function GameScreen({
       error={game.lastError}
       onDismissError={game.clearError}
       initialLogCount={initialLogCount}
+      design={design}
+      onDesignChange={onDesignChange}
     />
   )
 }
@@ -60,6 +75,12 @@ function App() {
   const [savedGame, setSavedGame] = useState<SavedGame | null>(() =>
     loadSavedGame()
   )
+  const [design, setDesign] = useState<TableDesign>(() => readTableDesign())
+
+  const handleDesignChange = (next: TableDesign) => {
+    setDesign(next)
+    writeTableDesign(next)
+  }
 
   const handleStart = (config: LocalGameConfig) => {
     // Новая партия перезаписывает сохранение с первого же изменения состояния.
@@ -96,9 +117,25 @@ function App() {
     setSavedGame(loadSavedGame())
   }
 
+  // CSS активного дизайна подключается только один за раз: при переключении
+  // старый <style> удаляется, поэтому стили вариантов не конфликтуют.
+  const designStyle = (
+    <style
+      id="tt-design-style"
+      data-design={design}
+      dangerouslySetInnerHTML={{
+        __html: design === 'classic' ? classicTableCss : modernTableCss,
+      }}
+    />
+  )
+
   if (!session) {
     return (
-      <SetupPage
+      <>
+        {designStyle}
+        <SetupPage
+          design={design}
+          onDesignChange={handleDesignChange}
         onStart={handleStart}
         savedGame={
           savedGame
@@ -112,16 +149,25 @@ function App() {
               }
             : null
         }
-        onContinue={savedGame ? handleContinue : undefined}
-        onDeleteSaved={savedGame ? handleDeleteSaved : undefined}
-      />
+          onContinue={savedGame ? handleContinue : undefined}
+          onDeleteSaved={savedGame ? handleDeleteSaved : undefined}
+        />
+      </>
     )
   }
 
   return (
-    <ErrorBoundary onReset={handleReset}>
-      <GameScreen session={session} onExit={handleExit} />
-    </ErrorBoundary>
+    <>
+      {designStyle}
+      <ErrorBoundary onReset={handleReset}>
+        <GameScreen
+          session={session}
+          onExit={handleExit}
+          design={design}
+          onDesignChange={handleDesignChange}
+        />
+      </ErrorBoundary>
+    </>
   )
 }
 

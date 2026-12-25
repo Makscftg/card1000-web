@@ -125,8 +125,8 @@
   display: flex;
   align-items: baseline;
   gap: 7px;
-  height: 36px;
-  padding: 0 11px;
+  height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--tt-line-soft);
   border-radius: 11px;
   background: rgba(255, 255, 255, 0.025);
@@ -134,9 +134,9 @@
 }
 
 .tt-chip > span {
-  color: var(--tt-muted-2);
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  color: var(--tt-muted);
+  font-size: 11px;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
@@ -147,8 +147,9 @@
 }
 
 .tt-chip small {
-  color: var(--tt-muted);
-  font-size: 9px;
+  color: #c3d6cb;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .tt-chip-bid {
@@ -158,6 +159,63 @@
 
 .tt-chip-bid > b {
   color: var(--tt-gold-2);
+  font-size: 18px;
+}
+
+/* Крупная строка «Заказ / Козырь» — показывается только на компактной раскладке. */
+.tt-status-row {
+  display: none;
+}
+
+.tt-status-pill {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--tt-line-soft);
+  background: rgba(255, 255, 255, 0.04);
+  white-space: nowrap;
+}
+
+.tt-status-pill > span {
+  color: var(--tt-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.tt-status-pill > b {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--tt-text);
+}
+
+.tt-status-pill > em {
+  font-style: normal;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--tt-text);
+}
+
+.tt-status-bid {
+  border-color: rgba(216, 180, 106, 0.3);
+  background: rgba(216, 180, 106, 0.1);
+}
+
+.tt-status-bid > b {
+  color: var(--tt-gold-2);
+}
+
+.tt-status-trump {
+  border-color: rgba(240, 106, 120, 0.3);
+  background: rgba(240, 106, 120, 0.09);
+}
+
+.tt-status-trump > b {
+  color: var(--tt-red);
   font-size: 18px;
 }
 
@@ -173,14 +231,14 @@
 }
 
 .tt-btn {
-  height: 36px;
-  padding: 0 13px;
-  border: 1px solid var(--tt-line-soft);
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(216, 180, 106, 0.2);
   border-radius: 10px;
-  color: var(--tt-muted);
-  font-size: 12px;
-  font-weight: 600;
-  background: rgba(255, 255, 255, 0.015);
+  color: var(--tt-text);
+  font-size: 13px;
+  font-weight: 650;
+  background: rgba(255, 255, 255, 0.045);
   transition: 150ms ease;
 }
 
@@ -280,8 +338,9 @@
   z-index: 4;
   width: 250px;
   display: flex;
-  gap: 11px;
-  padding: 12px 13px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
   border-radius: 16px;
   border: 1px solid rgba(255, 255, 255, 0.075);
   background: linear-gradient(145deg, rgba(20, 42, 33, 0.94), rgba(9, 23, 18, 0.92));
@@ -316,7 +375,7 @@
   left: 30px;
   bottom: 20px;
   width: 250px;
-  align-items: center;
+  align-items: stretch;
   padding: 10px 12px;
   border-radius: 15px;
 }
@@ -326,23 +385,30 @@
   box-shadow: 0 0 0 1px rgba(88, 214, 141, 0.12), 0 0 28px rgba(88, 214, 141, 0.1);
 }
 
+.tt-seat-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Аватар — фиксированный квадрат: не сжимается и не растёт ни от статусов,
+   ни от длины имени, ни от разрядности счёта. */
 .tt-avatar {
   flex: 0 0 44px;
+  flex-grow: 0;
+  flex-shrink: 0;
   width: 44px;
   height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
   border-radius: 50%;
   font-size: 11px;
   font-weight: 800;
   border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.tt-seat-self .tt-avatar {
-  flex-basis: 40px;
-  width: 40px;
-  height: 40px;
-  font-size: 10px;
 }
 
 .tt-avatar-a {
@@ -371,6 +437,10 @@
   gap: 6px;
 }
 
+.tt-seat-top .tt-turn-dot {
+  margin-left: auto;
+}
+
 .tt-seat-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -392,17 +462,115 @@
   box-shadow: 0 0 0 4px rgba(88, 214, 141, 0.13), 0 0 12px rgba(88, 214, 141, 0.6);
 }
 
+/* Счёт: «за раунд / всего в партии». */
 .tt-seat-score {
-  margin-top: 1px;
-  font-size: 25px;
+  display: flex;
+  align-items: baseline;
+  margin-top: 2px;
   line-height: 1.05;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-.tt-seat-self .tt-seat-score {
-  font-size: 21px;
+.tt-score-round {
+  color: #fff;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.tt-score-sep {
+  color: #8ea69a;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.tt-score-total {
+  color: #bcd0c6;
+  font-size: 19px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+/* Статусы игрока под аватаром: короткие текстовые строки вместо бейджей. */
+.tt-seat-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  color: #b9cdc2;
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+
+.tt-seat-statuses:empty {
+  display: none;
+}
+
+.tt-seat-status {
+  white-space: nowrap;
+}
+
+.tt-seat-status.is-turn {
+  color: #c9f7db;
+  font-weight: 700;
+}
+
+.tt-seat-status.is-gold {
+  color: #ffe1a8;
+}
+
+/* Болты / росписи / бочка — значками, как в таблице счёта. */
+.tt-seat-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.tt-seat-marks:empty {
+  display: none;
+}
+
+.tt-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.055);
+  color: #dcebe3;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tt-mark .tt-rm-bolt {
+  width: auto;
+  height: auto;
+  line-height: 1;
+  font-size: 14px;
+}
+
+.tt-mark-wo-glyph {
+  color: #8fb8ff;
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.tt-mark .tt-rm-barrel {
+  width: 10px;
+  height: 12px;
+}
+
+.tt-mark-barrel {
+  color: #e3ccff;
 }
 
 .tt-seat-roles {
@@ -415,26 +583,27 @@
 .tt-mini-chip {
   display: inline-flex;
   align-items: center;
-  height: 18px;
+  height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.035);
-  color: var(--tt-muted);
-  font-size: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d3e2da;
+  font-size: 10.5px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .tt-mini-chip.is-gold {
   color: var(--tt-gold-2);
-  border-color: rgba(216, 180, 106, 0.24);
-  background: rgba(216, 180, 106, 0.08);
+  border-color: rgba(216, 180, 106, 0.3);
+  background: rgba(216, 180, 106, 0.1);
 }
 
 .tt-seat-stats {
   display: flex;
   flex-wrap: wrap;
-  gap: 3px;
+  gap: 4px;
   margin-top: 5px;
 }
 
@@ -442,14 +611,19 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 18px;
+  height: 20px;
   padding: 0 6px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--tt-muted);
-  font-size: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d3e2da;
+  font-size: 10.5px;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.tt-stat-tricks {
+  color: #e6f2ec;
 }
 
 .tt-stat::before {
@@ -476,10 +650,18 @@
 }
 
 .tt-seat-action {
-  margin-top: 5px;
-  color: #9fc8ff;
-  font-size: 9px;
-  font-weight: 600;
+  color: #c9f7db;
+  border-color: rgba(88, 214, 141, 0.42);
+  background: rgba(88, 214, 141, 0.14);
+}
+
+.tt-seat-roles .tt-seat-action {
+  margin-top: 0;
+}
+
+.tt-seat-roles:empty,
+.tt-seat-stats:empty {
+  display: none;
 }
 
 /* ---------------- прикуп ---------------- */
@@ -715,6 +897,20 @@
   background: transparent;
 }
 
+/* Рубашка прикупа в слоте — того же размера, что и карта на столе. */
+.tt-slot-card.tt-slot-back {
+  border-width: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.tt-slot-card.tt-slot-back > .tt-card-back {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
 /* Карта в центре — того же размера, что и карта в руке. */
 .tt-slot-card > .tt-card {
   width: 92px;
@@ -813,15 +1009,20 @@
 }
 
 .tt-bid-wait {
-  color: var(--tt-muted-2);
-  font-size: 8px;
+  color: var(--tt-muted);
+  font-size: 10px;
   text-align: center;
   padding: 0 4px;
 }
 
 .tt-bid-sub {
-  color: var(--tt-muted-2);
-  font-size: 7px;
+  color: var(--tt-muted);
+  font-size: 10px;
+}
+
+/* Сводка взятки в центре стола — только на компактной раскладке. */
+.tt-trick-head {
+  display: none;
 }
 
 /* Зона передачи карт */
@@ -945,11 +1146,45 @@
 }
 
 .tt-bid-pass {
-  flex: 0 0 76px;
-  color: var(--tt-muted);
-  font-size: 12px;
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  flex: 0 0 80px;
+  color: #ffd7db;
+  font-size: 13px;
+  border-color: rgba(240, 106, 120, 0.32);
+  background: rgba(240, 106, 120, 0.1);
+}
+
+/* «пас» в слоте торгов (не кнопка) — отдельный класс, чтобы не путать с .tt-bid-pass. */
+.tt-bid-said-pass {
+  color: #ff9aa5;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.tt-bid-foot {
+  align-items: center;
+  gap: 10px;
+}
+
+.tt-bid-foot .tt-hint {
+  margin-top: 0;
+  text-align: left;
+}
+
+.tt-dock-who {
+  color: #d3e2da;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-slot-value {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--tt-gold-2);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .tt-hint {
@@ -1101,6 +1336,13 @@
 
 /* ---------------- рука ---------------- */
 
+/* Нижняя зона: на десктопе здесь только рука, на компактной раскладке —
+   закреплённый док действий над рукой. */
+.tt-bottom {
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
 .tt-hand-zone {
   flex: 0 0 auto;
   height: var(--tt-hand-h);
@@ -1164,6 +1406,24 @@
   overflow-y: hidden;
 }
 
+.tt-hand-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  flex: 0 0 auto;
+}
+
+/* Масть в руке — единая группа: внутри масти карты идут плотной стопкой,
+   между мастями — заметный зазор. */
+.tt-hand-suit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex: 0 0 auto;
+}
+
 .tt-hand-card {
   width: 92px;
   height: 130px;
@@ -1180,10 +1440,6 @@
     linear-gradient(160deg, #fffdf7, #f2eee3);
   border: 1px solid rgba(20, 24, 20, 0.12);
   color: #171a18;
-}
-
-.tt-hand-card.is-suit-start {
-  margin-left: 14px;
 }
 
 .tt-hand-card .tt-corner {
@@ -1584,6 +1840,11 @@
 .tt-rm-wo b { font-size: 9px; font-weight: 800; }
 .tt-rm-wo sup { font-size: 7px; }
 .tt-rm-wo span { font-size: 7px; opacity: 0.85; }
+
+.tt-round-start {
+  color: var(--tt-muted);
+  font-weight: 700;
+}
 
 .tt-empty {
   padding: 16px 4px;
@@ -2002,35 +2263,34 @@
 
 /* Узкие экраны и невысокие окна: стол перестраивается в колонку,
    счёт и история уходят в кнопку «Счёт». */
+/* Компактная раскладка: узкие экраны и невысокие окна.
+   Шапка → скроллящийся стол → нижняя зона (док действий + рука). */
 @media (max-width: 1359px), (max-height: 779px) {
   .tt-root {
-    /* На узких экранах стол прокручивается внутри, а рука и шапка
-       остаются на месте: иначе рука уезжает за нижний край экрана. */
     height: 100vh;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
   }
 
-  .tt-stage {
-    overflow-y: auto;
-    overscroll-behavior: contain;
-  }
-
+  /* ---------- шапка ---------- */
   .tt-topbar {
     flex-wrap: wrap;
-    gap: 7px;
-    padding: 8px 12px;
+    align-items: center;
+    gap: 3px 8px;
+    min-height: 0;
+    padding: calc(3px + env(safe-area-inset-top, 0px)) 10px 4px;
   }
 
   .tt-brand {
     min-width: 0;
+    gap: 8px;
   }
 
   .tt-brand-mark {
-    width: 38px;
-    height: 38px;
-    border-radius: 11px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
     font-size: 11px;
   }
 
@@ -2039,7 +2299,7 @@
   }
 
   .tt-brand-sub {
-    font-size: 8px;
+    display: none;
   }
 
   .tt-hud {
@@ -2047,16 +2307,25 @@
   }
 
   .tt-chip {
-    height: 32px;
-    padding: 0 8px;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.045);
   }
 
   .tt-chip > span {
-    font-size: 8px;
+    color: #b9cdc2;
+    font-size: 11px;
+    letter-spacing: 0.04em;
   }
 
   .tt-chip > b {
-    font-size: 13px;
+    font-size: 15px;
+    line-height: 1;
   }
 
   .tt-chip-bid > b {
@@ -2067,10 +2336,26 @@
     display: none;
   }
 
+  /* Заказ и козырь на компактной раскладке вынесены в отдельную строку статуса. */
+  .tt-chip-trump,
+  .tt-chip-deal {
+    display: none;
+  }
+
+  .tt-actions {
+    gap: 4px;
+  }
+
   .tt-actions .tt-btn {
-    height: 32px;
+    height: 42px;
     padding: 0 9px;
-    font-size: 11px;
+    border-radius: 11px;
+    border-color: rgba(216, 180, 106, 0.28);
+    background: rgba(255, 255, 255, 0.065);
+    color: var(--tt-text);
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
   }
 
   .tt-btn-score {
@@ -2078,29 +2363,69 @@
     align-items: center;
   }
 
+  .tt-status-row {
+    order: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+  }
+
+  .tt-status-row:empty {
+    display: none;
+  }
+
+  .tt-status-pill {
+    height: 32px;
+    padding: 0 9px;
+  }
+
+  .tt-status-pill > span {
+    font-size: 11px;
+  }
+
+  .tt-status-pill > b {
+    font-size: 16px;
+  }
+
+  .tt-status-pill > em {
+    font-size: 13px;
+  }
+
+  /* ---------- сцена и стол ---------- */
   .tt-stage {
-    display: block;
-    padding: 8px 8px 0;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 6px 8px 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .tt-felt {
+    position: relative;
+    flex: 1 0 auto;
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto;
     grid-template-areas:
       "left right"
-      "talon talon"
-      "zones zones"
-      "dock dock"
+      "center center"
       "self self";
-    gap: 8px;
+    gap: 6px;
+    align-items: start;
+    align-content: stretch;
+    width: 100%;
     height: auto;
-    padding: 12px;
-    border-radius: 22px;
-    margin-bottom: 10px;
+    padding: 8px 10px;
+    border-radius: 20px;
+    margin-bottom: 8px;
   }
 
   .tt-felt::before {
-    inset: 8px;
+    inset: 5px;
     border-radius: 16px;
   }
 
@@ -2112,16 +2437,28 @@
     display: none;
   }
 
+  /* Прикуп показан в центре стола, поэтому отдельная колода слева не нужна. */
+  .tt-talon {
+    display: none;
+  }
+
+  /* ---------- карточка игрока (одна на игрока) ---------- */
   .tt-seat {
     position: static;
     width: auto;
-    padding: 9px;
-    gap: 8px;
-    border-radius: 13px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 8px;
+    border-radius: 14px;
+    background: linear-gradient(145deg, rgba(22, 46, 36, 0.96), rgba(10, 25, 19, 0.94));
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   }
 
-  .tt-seat-left { grid-area: left; }
-  .tt-seat-right { grid-area: right; }
+  .tt-seat-left { grid-area: left; align-self: stretch; }
+  .tt-seat-right { grid-area: right; align-self: stretch; }
 
   .tt-seat-extra {
     position: static;
@@ -2129,214 +2466,655 @@
   }
 
   .tt-seat-self {
-    position: static;
     grid-area: self;
     width: auto;
-    border-radius: 13px;
+    align-items: stretch;
+    padding: 8px 10px;
+    border-radius: 14px;
   }
 
-  .tt-avatar {
-    flex-basis: 36px;
+  .tt-seat.is-active {
+    border-color: rgba(216, 180, 106, 0.62);
+    box-shadow:
+      0 0 0 1px rgba(216, 180, 106, 0.22),
+      0 0 26px rgba(216, 180, 106, 0.16),
+      0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  .tt-seat-self.is-active {
+    border-color: rgba(88, 214, 141, 0.6);
+    box-shadow:
+      0 0 0 1px rgba(88, 214, 141, 0.2),
+      0 0 26px rgba(88, 214, 141, 0.14),
+      0 10px 24px rgba(0, 0, 0, 0.28);
+  }
+
+  .tt-seat {
+    padding: 8px;
+    gap: 4px;
+  }
+
+  .tt-seat-self {
+    padding: 8px 10px;
+  }
+
+  .tt-seat-head {
+    gap: 7px;
+  }
+
+  /* Один и тот же фиксированный размер аватара у всех игроков во всех фазах. */
+  .tt-avatar,
+  .tt-seat-self .tt-avatar {
+    flex: 0 0 36px;
+    flex-grow: 0;
+    flex-shrink: 0;
     width: 36px;
     height: 36px;
-    font-size: 9px;
+    min-width: 36px;
+    min-height: 36px;
+    font-size: 11px;
   }
 
-  .tt-seat-score {
-    font-size: 19px;
+  .tt-seat-body {
+    min-width: 0;
+    flex: 1 1 auto;
   }
 
-  .tt-seat-self .tt-seat-score {
-    font-size: 18px;
+  .tt-seat-top {
+    gap: 5px;
+    align-items: center;
   }
 
   .tt-seat-name {
-    font-size: 10px;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: #f1f6f2;
   }
 
-  .tt-mini-chip {
-    height: 16px;
-    padding: 0 5px;
-    font-size: 8px;
+  .tt-turn-dot {
+    width: 7px;
+    height: 7px;
+    flex-basis: 7px;
   }
 
-  .tt-stat {
-    height: 16px;
-    padding: 0 4px;
-    font-size: 8px;
+  .tt-seat-score {
+    margin-top: 1px;
+    line-height: 1.05;
   }
 
-  .tt-talon {
-    position: static;
-    transform: none;
-    grid-area: talon;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
+  .tt-score-round {
+    font-size: 21px;
   }
 
-  .tt-talon-card {
-    width: 34px;
-    height: 48px;
+  .tt-score-sep {
+    font-size: 15px;
   }
 
-  .tt-talon-caption {
-    flex-direction: row;
-    gap: 6px;
-    font-size: 8px;
+  .tt-score-total {
+    font-size: 17px;
   }
 
+  .tt-seat-statuses {
+    gap: 1px 7px;
+    font-size: 11.5px;
+    line-height: 1.25;
+  }
+
+  .tt-seat-marks {
+    gap: 4px 5px;
+  }
+
+  .tt-mark {
+    height: 21px;
+    padding: 0 6px;
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.11);
+    font-size: 12px;
+  }
+
+  .tt-mark .tt-rm-bolt {
+    font-size: 15px;
+  }
+
+  .tt-mark-wo-glyph {
+    font-size: 14px;
+  }
+
+  .tt-mark .tt-rm-barrel {
+    width: 11px;
+    height: 13px;
+  }
+
+  /* ---------- центральная зона стола ---------- */
+  /* Карты на столе — 2 сверху (соперники) и 1 снизу (вы), крупные. */
   .tt-zones {
+    --tt-tc-w: clamp(88px, 23vw, 104px);
+    --tt-tc-h: calc(var(--tt-tc-w) * 1.4);
     position: static;
     transform: none;
     left: auto;
     top: auto;
-    grid-area: zones;
-    grid-template-columns: 1fr 1fr;
+    grid-area: center;
+    align-self: center;
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
+      "head head"
       "left right"
       "me me";
-    gap: 7px;
+    justify-items: center;
+    align-items: start;
+    gap: 4px 8px;
   }
+
+  /* В торгах слоты ставок используем ту же схему 2 сверху + 1 снизу. */
 
   .tt-slot {
     width: auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 5px 6px;
+    gap: 3px;
+    border-radius: 13px;
+  }
+
+  .tt-slot-who {
+    height: 22px;
+    max-width: 100%;
+    padding: 0 8px 0 4px;
+    gap: 5px;
+    color: #dcebe3;
+    font-size: 12px;
+    font-weight: 650;
+  }
+
+  .tt-slot-who > span:last-child {
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .tt-slot-avatar {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    font-size: 8px;
   }
 
   .tt-slot-card,
   .tt-slot-card > .tt-card {
-    width: 74px;
-    height: 106px;
+    width: var(--tt-tc-w);
+    height: var(--tt-tc-h);
+  }
+
+  .tt-slot-card {
+    color: #9db3a8;
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+
+  .tt-slot-card > .tt-card .tt-corner {
+    left: 7px;
+    top: 7px;
+  }
+
+  .tt-slot-card > .tt-card .tt-corner-b {
+    left: auto;
+    top: auto;
+    right: 7px;
+    bottom: 7px;
   }
 
   .tt-slot-card > .tt-card .tt-corner b {
-    font-size: 17px;
+    font-size: 21px;
   }
 
   .tt-slot-card > .tt-card .tt-corner i {
-    font-size: 14px;
+    font-size: 16px;
   }
 
   .tt-slot-card > .tt-card .tt-big-suit {
-    font-size: 34px;
+    font-size: 42px;
+  }
+
+  .tt-slot-card > .tt-card-back {
+    width: var(--tt-tc-w);
+    height: var(--tt-tc-h);
+    border-radius: 11px;
+    font-size: 16px;
+  }
+
+  .tt-slot-tag {
+    min-height: 12px;
+    color: #a9bdb2;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+
+  .tt-slot.is-winning .tt-slot-tag {
+    color: var(--tt-gold-2);
+  }
+
+  .tt-slot-value {
+    font-size: 17px;
+  }
+
+  .tt-trick-head {
+    grid-area: head;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(216, 180, 106, 0.2);
+    background: rgba(5, 18, 13, 0.55);
+  }
+
+  .tt-talon-head {
+    padding: 3px 10px;
+  }
+
+  .tt-trick-head-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+
+  .tt-trick-title {
+    color: #eaf4ee;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .tt-trick-points {
+    color: var(--tt-gold-2);
+    font-size: 15px;
+    font-weight: 800;
+  }
+
+  .tt-trick-lead {
+    color: #c3d6cb;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
   }
 
   .tt-bid-zone {
-    height: 64px;
+    height: 72px;
+    border-radius: 11px;
   }
 
+  .tt-bid-amount {
+    font-size: 24px;
+  }
+
+  .tt-bid-said-pass {
+    font-size: 17px;
+  }
+
+  .tt-bid-wait {
+    padding: 0 2px;
+    font-size: 11px;
+  }
+
+  .tt-bid-sub {
+    font-size: 11px;
+  }
+
+  .tt-give-zone {
+    width: var(--tt-tc-w);
+    height: var(--tt-tc-h);
+    padding: 0;
+    border-radius: 11px;
+    font-size: 12px;
+    line-height: 1.2;
+  }
+
+  .tt-give-zone > .tt-card {
+    width: 100%;
+    height: 100%;
+  }
+
+  .tt-give-zone > .tt-card .tt-corner {
+    left: 7px;
+    top: 7px;
+  }
+
+  .tt-give-zone > .tt-card .tt-corner-b {
+    left: auto;
+    top: auto;
+    right: 7px;
+    bottom: 7px;
+  }
+
+  .tt-give-zone > .tt-card .tt-corner b {
+    font-size: 21px;
+  }
+
+  .tt-give-zone > .tt-card .tt-corner i {
+    font-size: 16px;
+  }
+
+  .tt-give-zone > .tt-card .tt-big-suit {
+    font-size: 42px;
+  }
+
+  /* ---------- док действий в нижней зоне ---------- */
   .tt-dock {
     position: static;
     transform: none;
     width: auto;
-    grid-area: dock;
+  }
+
+  .tt-bottom {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    z-index: 18;
+  }
+
+  .tt-bottom .tt-dock {
+    padding: 6px 8px 0;
+    gap: 6px;
+  }
+
+  .tt-bottom .tt-panel {
+    padding: 9px 11px;
+    border-radius: 16px;
+  }
+
+  .tt-bottom .tt-dock-head {
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  /* «Пас» в заголовке торгов — экономит строку и высоту дока на 390px. */
+  .tt-bottom .tt-bid-head {
+    align-items: center;
+  }
+
+  .tt-bottom .tt-bid-head .tt-bid-pass {
+    flex: 0 0 auto;
+    min-width: 84px;
+    height: 40px;
+    margin-left: auto;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .tt-bottom .tt-dock-title {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+  }
+
+  .tt-bottom .tt-dock-head b {
+    font-size: 22px;
+  }
+
+  .tt-bottom .tt-dock-who {
+    margin-left: 2px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .tt-bottom .tt-bid-grid {
+    margin-top: 7px;
+    gap: 5px;
+  }
+
+  .tt-bottom .tt-bid-btn {
+    min-width: 44px;
+    height: 42px;
+    padding: 0 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+    color: #f3f8f5;
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .tt-bottom .tt-bid-btn.tt-bid-pass {
+    flex: 0 0 auto;
+    min-width: 88px;
+    height: 42px;
+    color: #ffd7db;
+    border-color: rgba(240, 106, 120, 0.4);
+    background: rgba(240, 106, 120, 0.14);
+    font-size: 14px;
+  }
+
+  .tt-bottom .tt-dock-row {
+    margin-top: 7px;
+    gap: 8px;
+  }
+
+  .tt-bottom .tt-bid-foot {
+    margin-top: 7px;
+  }
+
+  .tt-bottom .tt-hint {
+    margin-top: 6px;
+    color: #b9cdc2;
+    font-size: 12px;
+  }
+
+  .tt-bottom .tt-bid-foot .tt-hint {
+    margin-top: 0;
+  }
+
+  .tt-bottom .tt-action {
+    height: 44px;
+    padding: 0 16px;
+    border-radius: 11px;
+    font-size: 14px;
+  }
+
+  .tt-bottom .tt-select {
+    height: 44px;
+    padding: 0 10px;
+    border-radius: 10px;
+    font-size: 14px;
+  }
+
+  .tt-bottom .tt-seg {
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
+  }
+
+  .tt-bottom .tt-marriage {
+    font-size: 12.5px;
+  }
+
+  /* Сводка взятки теперь в центре стола, в доке остаются только управления. */
+  .tt-bottom .tt-summary-top,
+  .tt-bottom .tt-summary-lead,
+  .tt-bottom .tt-summary-bar {
+    display: none;
+  }
+
+  .tt-bottom .tt-turn-banner {
+    height: 36px;
+    font-size: 13px;
+    font-weight: 700;
   }
 
   .tt-scoreboard {
     display: none;
   }
 
+  /* ---------- рука ---------- */
   .tt-hand-zone {
     height: auto;
-    padding: 6px 10px 12px;
+    padding: 4px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+    gap: 2px;
+    background: linear-gradient(180deg, rgba(4, 12, 9, 0.25), rgba(4, 12, 9, 0.88));
+    z-index: auto;
   }
 
-  .tt-hand {
-    justify-content: flex-start;
-    min-height: 128px;
+  .tt-hand-head {
+    height: 30px;
   }
 
-  .tt-hand-card {
-    width: 74px;
-    height: 106px;
+  .tt-hand-title {
+    font-size: 13px;
+    font-weight: 700;
   }
 
-  .tt-hand-card .tt-big-suit {
-    font-size: 34px;
+  .tt-hand-title > span {
+    color: #b9cdc2;
+    font-size: 12px;
   }
-}
 
-@media (max-width: 560px) {
-  .tt-brand-sub {
+  .tt-hand-state {
     display: none;
   }
 
-  .tt-hud {
-    order: 3;
-    width: 100%;
-    justify-content: space-between;
+  .tt-hand-tools {
+    gap: 8px;
   }
 
-  .tt-chip {
-    flex: 1;
-    justify-content: center;
+  .tt-hand-tools .tt-seg {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 9px;
+    font-size: 12.5px;
   }
 
-  .tt-chip > span {
-    display: inline;
-  }
-
-  .tt-seat {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 5px;
-  }
-
-  .tt-seat-self {
-    flex-direction: row;
-  }
-
-  .tt-seat-stats {
-    gap: 3px;
-  }
-
-  .tt-hand-card {
-    width: 66px;
-    height: 96px;
-  }
-
-  /* На узком экране все карты руки должны помещаться без горизонтальной
-     прокрутки: они равномерно сжимаются, но остаются читаемыми. */
+  /* Карты не уменьшаем: 82×116. Раскладка «полками по мастям»: масть
+     целиком остаётся в своём ряду, ряды центрируются. */
   .tt-hand {
-    gap: 3px;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 0;
+    height: auto;
+    gap: 12px;
+    padding: 10px 0 2px;
+    overflow: visible;
+  }
+
+  .tt-hand-row {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 10px;
+    height: 116px;
+    flex: 0 0 auto;
+  }
+
+  .tt-hand-suit {
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 4px;
+    flex: 0 0 auto;
+  }
+
+  /* Минимальное перекрытие — только внутри масти, между мастями зазор 10px. */
+  .tt-hand-row[data-overlap="1"] .tt-hand-suit {
+    gap: 0;
+  }
+
+  .tt-hand-row[data-overlap="1"] .tt-hand-suit .tt-hand-card + .tt-hand-card {
+    margin-left: calc(-1 * var(--tt-row-overlap, 0px));
   }
 
   .tt-hand-card {
-    flex: 1 1 0;
-    width: auto;
-    min-width: 0;
-    max-width: 66px;
+    width: 82px;
+    height: 116px;
+    border-radius: 10px;
+  }
+
+  .tt-hand-card .tt-corner {
+    left: 6px;
+    top: 6px;
+  }
+
+  .tt-hand-card .tt-corner-b {
+    left: auto;
+    top: auto;
+    right: 6px;
+    bottom: 6px;
+  }
+
+  .tt-hand-card .tt-corner b {
+    font-size: 18px;
+  }
+
+  .tt-hand-card .tt-corner i {
+    font-size: 14px;
+    margin-top: 1px;
   }
 
   .tt-hand-card .tt-big-suit {
-    font-size: 6.5vw;
+    font-size: 30px;
   }
 
   .tt-hand-card .tt-pt {
     display: none;
   }
 
-  .tt-hand-card .tt-corner b {
-    font-size: 15px;
+  .tt-hand-card.is-locked {
+    opacity: 0.5;
+    filter: saturate(0.6);
   }
 
-  .tt-hand-card .tt-big-suit {
-    font-size: 28px;
+  .tt-hand-card.is-playable {
+    outline: 2px solid rgba(88, 214, 141, 0.65);
+    box-shadow: 0 0 0 3px rgba(88, 214, 141, 0.12), 0 8px 18px rgba(0, 0, 0, 0.3);
   }
 
-  .tt-slot-card,
-  .tt-slot-card > .tt-card {
-    width: 66px;
-    height: 96px;
+  .tt-hand-card.is-playable:hover {
+    transform: translateY(-10px);
   }
 
-  .tt-slot-card > .tt-card .tt-corner b {
-    font-size: 15px;
+  .tt-hand-card.is-pending {
+    transform: translateY(-10px);
+    outline: 3px solid var(--tt-gold);
   }
 
-  .tt-slot-card > .tt-card .tt-big-suit {
-    font-size: 28px;
+  .tt-hand-card.is-assigned {
+    opacity: 0.28;
+  }
+}
+
+@media (max-width: 560px) {
+  .tt-hud {
+    order: 3;
+    width: auto;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  .tt-status-row {
+    order: 4;
+    width: auto;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .tt-chip {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0 9px;
+  }
+
+  .tt-chip > span {
+    display: inline;
   }
 
   .tt-final-actions {

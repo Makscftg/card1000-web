@@ -12,6 +12,13 @@ import {
   writeRedealNotificationMode,
   type RedealNotificationMode,
 } from '../local/redealNotifications'
+import {
+  DESIGN_OPTIONS,
+  isTableDesign,
+  readTableDesign,
+  writeTableDesign,
+  type TableDesign,
+} from '../local/design'
 
 const NAME_STORAGE_KEY = 'card1000:playerName'
 const RULES_STORAGE_KEY = 'card1000:rules'
@@ -31,6 +38,8 @@ interface SetupPageProps {
   savedGame?: SavedGameSummary | null
   onContinue?: () => void
   onDeleteSaved?: () => void
+  design?: TableDesign
+  onDesignChange?: (design: TableDesign) => void
 }
 
 /** Читаем сохранённое имя; битые данные не должны ломать экран. */
@@ -80,6 +89,8 @@ export default function SetupPage({
   savedGame,
   onContinue,
   onDeleteSaved,
+  design,
+  onDesignChange,
 }: SetupPageProps) {
   const [name, setName] = useState(() => {
     const fromProps = initialName?.trim()
@@ -93,11 +104,27 @@ export default function SetupPage({
   const [redealNotifications, setRedealNotifications] = useState<RedealNotificationMode>(() =>
     readRedealNotificationMode(HUMAN_ID)
   )
+  const [localDesign, setLocalDesign] = useState<TableDesign>(() =>
+    design ?? readTableDesign()
+  )
+  const activeDesign = design ?? localDesign
+  const activeDesignHint =
+    DESIGN_OPTIONS.find((option) => option.value === activeDesign)?.hint ?? ''
+
+  const handleDesignChange = (next: TableDesign) => {
+    setLocalDesign(next)
+    writeTableDesign(next)
+    onDesignChange?.(next)
+  }
 
   const handleRedealNotificationsChange = (mode: RedealNotificationMode) => {
     setRedealNotifications(mode)
     writeRedealNotificationMode(HUMAN_ID, mode)
   }
+
+  useEffect(() => {
+    if (design && design !== localDesign) setLocalDesign(design)
+  }, [design, localDesign])
 
   useEffect(() => {
     persistName(name)
@@ -190,6 +217,29 @@ export default function SetupPage({
               До {MAX_NAME_LENGTH} символов. По умолчанию — «{DEFAULT_NAME}».
             </span>
           </label>
+
+          <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
+            <label className="block">
+              <span className="mb-1.5 block text-sm font-semibold text-[#e7efe9]">
+                Оформление стола
+              </span>
+              <select
+                value={activeDesign}
+                onChange={(event) => {
+                  const value = event.target.value
+                  if (isTableDesign(value)) handleDesignChange(value)
+                }}
+                className="w-full rounded-xl border border-[#2b4a3c] bg-[#0b1c15] px-3 py-2.5 text-base text-[#f1f6f2] outline-none transition focus:border-[#d8b46a]/70 focus:ring-2 focus:ring-[#d8b46a]/20"
+              >
+                {DESIGN_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <span className="mt-1 block text-[11px] text-[#7f9789]">
+                {activeDesignHint}. Выбор сохраняется и применяется сразу; переключить можно и в партии — в разделе «Правила».
+              </span>
+            </label>
+          </div>
 
           <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
             <label className="block">

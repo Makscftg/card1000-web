@@ -5,15 +5,14 @@ import { HUMAN_ID } from './types'
 /** Ключ автосохранения. Не пересекается с настройками `card1000:*`. */
 export const SAVE_STORAGE_KEY = 'card1000:save'
 
-/** Версия формата сохранения. */
-export const SAVE_VERSION = 1
+/** Версия формата сохранения (3 — раунды с 1, история с ключами 1..N). */
+export const SAVE_VERSION = 3
 
 /** Сколько последних записей журнала движка оставляем в сохранении. */
 export const MAX_SAVED_LOGS = 200
 
-/** Полный снимок активной партии для `localStorage`. */
 export interface SavedGame {
-  version: 1
+  version: 3
   savedAt: number
   config: LocalGameConfig
   state: GameState
@@ -94,8 +93,47 @@ function isSavedGame(value: unknown): value is SavedGame {
 }
 
 /**
+ * Приводит старые сохранения к актуальному формату (v3, раунды с 1):
+ *  - v1 уже нумеровала раунды с 1 и хранила ключи истории 1..N — просто
+ *    поднимаем версию;
+ *  - v2 нумеровала раунды с 0 — прибавляем 1 к номеру раунда и ключам истории.
+ */
+function migrateSavedGame(value: Record<string, unknown>): SavedGame | null {
+  if (!isRecord(value.config) || typeof value.config.nickname !== 'string') return null
+  if (!isRecord(value.config.rules)) return null
+  if (!isRecord(value.state) || !isGameState(value.state)) return null
+  if (!isScoreHistory(value.scoreHistory)) return null
+  if (typeof value.savedAt !== 'number') return null
+
+  const shift = value.version === 2 ? 1 : 0
+  const state = shift
+    ? { ...value.state, roundNumber: value.state.roundNumber + shift }
+    : value.state
+  let scoreHistory = value.scoreHistory
+  if (shift) {
+    const seen = new Set<number>()
+    scoreHistory = scoreHistory
+      .map((entry) => ({ ...entry, roundNumber: entry.roundNumber + shift }))
+      .filter((entry) => {
+        if (seen.has(entry.roundNumber)) return false
+        seen.add(entry.roundNumber)
+        return true
+      })
+  }
+
+  return {
+    version: SAVE_VERSION,
+    savedAt: value.savedAt,
+    config: value.config as unknown as SavedGame['config'],
+    state,
+    scoreHistory,
+  }
+}
+
+/**
  * Читает активное сохранение. Возвращает `null` для отсутствующего, битого,
- * устаревшего или завершённого сохранения.
+ * устаревшего или завершённого сохранения. Старые сохранения (v1/v2)
+ * переводятся в актуальный формат.
  */
 export function loadSavedGame(): SavedGame | null {
   try {
@@ -103,10 +141,17 @@ export function loadSavedGame(): SavedGame | null {
     if (!raw) return null
 
     const parsed: unknown = JSON.parse(raw)
-    if (!isSavedGame(parsed)) return null
-    if (parsed.state.status === 'finished') return null
+    if (!isRecord(parsed)) return null
+    let save: SavedGame | null = null
+    if (parsed.version === 1 || parsed.version === 2) {
+      save = migrateSavedGame(parsed)
+    } else if (isSavedGame(parsed)) {
+      save = parsed
+    }
+    if (!save) return null
+    if (save.state.status === 'finished') return null
 
-    return parsed
+    return save
   } catch {
     return null
   }
