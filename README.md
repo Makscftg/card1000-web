@@ -1,8 +1,11 @@
 # card1000-web — «Тысяча» с ботами для GitHub Pages
 
-Самостоятельная статическая версия игры «Тысяча»: без backend, без сети и без
-авторизации. При открытии — экран настроек партии, затем игра против двух
-ботов. Всё считается в браузере, поэтому проект опубликован на GitHub Pages.
+Самостоятельная статическая версия игры «Тысяча»: движок и состояние в
+браузере, без регистрации. При открытии — экран настроек партии, затем игра
+против двух ботов. Всё считается в браузере, поэтому проект опубликован на
+GitHub Pages. Опционально история партий и логи отправляются в Cloudflare
+Worker + D1; без `VITE_SYNC_API_URL` синхронизация выключена и игра полностью
+локальная.
 
 - Игра: <https://makscftg.github.io/card1000-web/>
 - Репозиторий: <https://github.com/Makscftg/card1000-web>
@@ -22,6 +25,22 @@
 скрывать автоматически через 2 секунды или закрывать вручную кнопкой
 «Закрыть». Боты уведомлений не получают.
 
+## Синхронизация истории (опционально)
+
+Если при сборке/запуске задана переменная `VITE_SYNC_API_URL` (URL Worker API),
+клиент сохраняет анонимный `playerId`, `gameId` партии, все раунды и логи в
+Cloudflare D1 через очередь outbox в `localStorage`. Ошибки сети игру не
+блокируют; без переменной сеть не используется. Подробности, схема D1, деплой
+и отладочные запросы — в [`docs/cloud-d1.md`](./docs/cloud-d1.md).
+
+```bash
+# локальный Worker + D1
+npx wrangler d1 migrations apply card1000_history --local -c worker/wrangler.toml
+npx wrangler dev -c worker/wrangler.toml --port 8787
+VITE_SYNC_API_URL=http://localhost:8787 npm run dev
+npm run smoke:sync
+```
+
 ## Требования
 
 - Node.js 20+ и npm.
@@ -37,9 +56,11 @@ npm run dev       # http://localhost:3100
 ## Проверки и сборка
 
 ```bash
-npm run typecheck # проверка TypeScript
+npm run typecheck # проверка TypeScript (фронтенд)
+npm run typecheck:worker # проверка TypeScript (Worker)
 npm run smoke:engine
 npm run smoke:bots
+npm run smoke:sync   # нужен локальный Worker на :8787
 npm run simulate  # прогон партий ботов без браузера
 npm run build     # production-сборка в dist/
 npm run preview   # предпросмотр production-сборки
@@ -80,22 +101,28 @@ npm run preview   # предпросмотр production-сборки
 ```
 src/engine/        движок правил (types, deck, trick, strategy, simulation,
                    bid-simulation, game-engine, env)
-src/local/         локальная партия, ходы ботов, useLocalGame, persistence
+src/local/         локальная партия, ходы ботов, useLocalGame, persistence,
+                   cloudSync, useGameSync, roundHistory
 src/pages/         SetupPage, GameTable
 src/components/    GameRulesForm, ErrorBoundary
 src/table.css      стили игрового стола
-scripts/           engine-smoke, bot-smoke, simulate
+worker/            Cloudflare Worker card1000-api + миграции D1
+docs/cloud-d1.md   документация синхронизации и разбора ошибок
+scripts/           engine-smoke, bot-smoke, simulate, sync-smoke
 public/.nojekyll   отключает обработку Jekyll на GitHub Pages
 .github/workflows/deploy.yml
 ```
 
 ## Важно
 
-- Backend, база данных, регистрация и сетевые запросы не нужны: игра
-  полностью клиентская.
+- Регистрация и обязательный backend не нужны: игра полностью клиентская и
+  играбельна офлайн. Синхронизация с D1 включается только переменной
+  `VITE_SYNC_API_URL`.
 - Настройки хранятся в `localStorage` под ключами `card1000:playerName`,
   `card1000:rules` и `card1000:redealNotifications` (режим уведомлений о
-  пересдаче по каждому игроку); сохранение партии — `card1000:save`.
+  пересдаче по каждому игроку); сохранение партии — `card1000:save`;
+  служебные ключи синхронизации — `card1000:syncPlayerId`,
+  `card1000:sync:active`, `card1000:sync:outbox`.
 - Исходный проект (только чтение) —
   `/home/user/opencode/card1000-project`.
 - План и статусы задач — [`tasks/README.md`](./tasks/README.md),

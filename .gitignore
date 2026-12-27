@@ -3,7 +3,11 @@ dist/
 *.log
 .env
 .env.*
+!.env.example
 .DS_Store
 *.local
 .vscode/
 .idea/
+.wrangler/
+worker/.wrangler/
+worker/.dev.vars

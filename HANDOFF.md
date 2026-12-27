@@ -12,6 +12,13 @@
 - Карточка игрока: аватар 36×36 (44×44 десктоп), имя, очки `раунд / всего`, статусы мелко под аватаром, значки болтов/росписей/бочки.
 - Рука: «полки по мастям» — карты 82×116, 1 ряд если влезают, иначе 2 ряда целыми мастями (масть не разрывается); на 390 в рядах 6 карт перекрытие до ~33px.
 - Торги, взятка и снос — раскладка 2 сверху + 1 снизу; карты на столе 90×126 (390) / 104×146 (480, 768) / 92×130 (1440).
+- Задача 10 (задеплоено): опциональная синхронизация истории партий и логов
+  в Cloudflare Worker + D1. Worker:
+  <https://card1000-api.nvtgcbot.workers.dev>, база `card1000_history`
+  (`a9d5cc07-d76e-448e-92ab-fb0b899ac4e3`), миграция `0001_init.sql`
+  применена; в GitHub Actions задана переменная `VITE_SYNC_API_URL`. Без неё
+  синхронизация выключена, UI и дизайны не менялись. Подробности —
+  [`docs/cloud-d1.md`](./docs/cloud-d1.md).
 
 ### Следующий диалог (не сделано)
 - Настройка партии «видеть прикуп»: если включена, все игроки видят карты прикупа (обсудить и согласовать).
@@ -34,13 +41,22 @@
 - Следующая: **задача 09** — необязательная полировка/backlog
   ([`tasks/09-optional-polish.md`](./tasks/09-optional-polish.md)):
   длинные партии, Web Worker, сила ботов.
+- **Задача 10** ([`tasks/10-cloud-d1-sync.md`](./tasks/10-cloud-d1-sync.md)):
+  реализована, проверена локально и задеплоена (`done`). Удалённая D1
+  `card1000_history` создана, миграция применена, Worker `card1000-api`
+  задеплоен на <https://card1000-api.nvtgcbot.workers.dev>, переменная
+  `VITE_SYNC_API_URL` задана в GitHub Actions.
 - План и статусы: [`tasks/README.md`](./tasks/README.md).
 
 ## Зафиксированные решения
 
 - 3 игрока: `you` + `Bot Alice` + `Bot Bob`; боты определяются по префиксу
   `bot_`.
-- Сети нет: без backend, socket.io, axios, react-router, auth, лобби, реплеев.
+- Игра local-first: без обязательного backend, socket.io, axios,
+  react-router, auth, лобби, реплеев. Опциональная синхронизация истории —
+  только задача 10 (Cloudflare Worker + D1, выключена без
+  `VITE_SYNC_API_URL`). Экрана истории партий и синхронизации между
+  устройствами нет.
 - Одна сложность ботов. Автосохранение — задача 06. Деплой — задача 07
   (репозиторий `card1000-web`, GitHub Actions, `base: './'`).
 - UI берём из `frontend/src/pages/GameTable.tsx` + `table.css` исходного
@@ -51,7 +67,8 @@
 ```
 src/engine/        движок: types, deck, trick, strategy, simulation,
                    bid-simulation, game-engine, env (шим), index (barrel)
-src/local/         types, createGame, botTurn, useLocalGame, persistence
+src/local/         types, createGame, botTurn, useLocalGame, persistence,
+                   roundHistory, cloudSync, useGameSync
 src/types/         gameRules (копия из исходного frontend)
 src/components/    GameRulesForm (копия из исходного frontend),
                    ErrorBoundary (предохранитель игрового экрана)
@@ -60,7 +77,9 @@ src/table.css      стили стола из исходного frontend (бе�
 src/App.tsx        session: setup → GameScreen(useLocalGame) → setup,
                    подтверждение выхода и ErrorBoundary
 src/main.tsx       без StrictMode, без роутера
-scripts/           engine-smoke, bot-smoke, simulate
+scripts/           engine-smoke, bot-smoke, simulate, sync-smoke
+worker/            Cloudflare Worker card1000-api, wrangler.toml, миграции D1
+docs/cloud-d1.md   схема D1, sync-поток, деплой, SQL/curl, разбор ошибок
 .github/workflows/deploy.yml   сборка и публикация на GitHub Pages
 public/.nojekyll   отключает Jekyll на Pages
 public/favicon.svg иконка вкладки
@@ -69,7 +88,9 @@ public/favicon.svg иконка вкладки
 Ключи `localStorage` для настроек: `card1000:playerName`, `card1000:rules`,
 `card1000:redealNotifications` (режим уведомлений о пересдаче по id игрока:
 `off` / `auto` / `manual`, по умолчанию `off`). Автосохранение партии —
-`card1000:save` (версия 1, обрезка `logs` до 200).
+`card1000:save` (версия 3, обрезка `logs` до 200). Ключи синхронизации:
+`card1000:syncPlayerId` (UUID игрока), `card1000:sync:active` (gameId
+активной партии), `card1000:sync:outbox` (очередь отправки).
 
 Уведомления о пересдаче:
 `src/local/redealNotifications.ts` — режимы, хранение, `buildRedealNotice`.
@@ -95,6 +116,11 @@ public/favicon.svg иконка вкладки
 - `actions`: `placeBid, passBid, takeTalon, giveCards, declareFinalBid,
   playCard, declareMarriage, writeOff, requestTalonRedeal`.
 - `isBotId`, `currentIsBot` — из `src/local/botTurn.ts`.
+- `cloudSync.ts`: `getSyncApiUrl`, `startOrResumeGame(resume)`,
+  `getOrCreatePlayerId`, `computeLogKey`, `enqueueSnapshot`, `flushOutbox`,
+  `resetSyncBackoff`, `getOutboxSummary`; `useGameSync` вызывается в
+  `GameScreen` в `src/App.tsx`. `buildHistoryEntry` вынесен в
+  `src/local/roundHistory.ts`.
 
 ## Команды
 
@@ -102,11 +128,18 @@ public/favicon.svg иконка вкладки
 cd /home/user/opencode/card1000-web
 npm install            # уже выполнено
 npm run typecheck
+npm run typecheck:worker
 npm run smoke:engine
 npm run smoke:bots
 GAMES=5 npm run simulate
 npm run build
 npm run dev            # http://localhost:3100
+
+# локальная проверка Worker + D1 (задача 10)
+npx wrangler d1 migrations apply card1000_history --local -c worker/wrangler.toml
+npx wrangler dev -c worker/wrangler.toml --port 8787
+VITE_SYNC_API_URL=http://localhost:8787 npm run dev
+npm run smoke:sync
 ```
 
 Деплой: push в `main` → GitHub Actions «Deploy to GitHub Pages» (Node 20,
@@ -154,6 +187,27 @@ cd /tmp/opencode/pages-test && python3 -m http.server 4173
   сразу; «Новая партия» и старт новой игры тоже очищают/перезаписывают его.
 - Сохранение проверяется минимальной валидацией: версия 1, 3 игрока,
   обязательный `you`, форма истории; битые данные просто игнорируются.
+- Синхронизация задачи 10: `VITE_SYNC_API_URL` читается только через
+  `import.meta.env`; если пуст — `useGameSync` не трогает сеть и localStorage.
+  `gameId` генерируется в sync-слое (не `state.id`); при продолжении партии
+  берётся из `card1000:sync:active`. Раунды отправляются все (из
+  `buildHistoryEntry` по `state.roundNumber`, не из обрезанных 12 в UI); логи —
+  инкрементально с перекрытием 20 (первый снимок — последние 200). `log_key` —
+  детерминированный хеш cyrb53×2; сервер делает `INSERT OR IGNORE`. Outbox
+  перечитывается из localStorage после каждого `await`, чтобы не затирать
+  изменения, пришедшие во время запроса. Ошибки sync никогда не всплывают в UI.
+- Worker: `worker/wrangler.toml` содержит реальный `database_id` базы
+  `card1000_history` (`a9d5cc07-d76e-448e-92ab-fb0b899ac4e3`), Worker
+  задеплоен на <https://card1000-api.nvtgcbot.workers.dev>. CORS разрешён
+  только для `https://makscftg.github.io` и `http://localhost:3100`.
+  `GET /api/games/:id` требует `playerId` владельца. Workflow GitHub Pages
+  передаёт `VITE_SYNC_API_URL` из repository variable
+  (`vars.VITE_SYNC_API_URL` = URL Worker); если переменная не задана — sync
+  выключен. Полная инструкция и отладочные запросы — `docs/cloud-d1.md`.
+- Cloudflare MCP `d1_list` в этом окружении падает с `Insufficient scope:
+  required "user:read account:read d1.read"`, но `wrangler` авторизован через
+  OAuth в `~/.config/.wrangler` (`d1:write`, `workers_scripts:write`,
+  `account:read` есть) и работает с D1/Workers.
 
 ## Проверено на момент handoff
 
@@ -196,6 +250,20 @@ cd /tmp/opencode/pages-test && python3 -m http.server 4173
   диагностический лимит 20 000 шагов, не зависание), золотой кон 20/20,
   `dealerOpensAt100:false` 10/10, тузовый марьяж 10/10, бочка/болты 10/10.
   Партии бывают до 466–680 раундов — вынесено в задачу 09.
+- Задача 10 (remote): `GET /api/health` отвечает 200, тестовый sync записал
+  раунд/2 лога в удалённую D1, повторный sync дал `savedLogs:0`, чтение
+  `/api/games/:id` и `/api/history` работает, чужой `playerId` → 404, CORS
+  заголовок для GitHub Pages присутствует; тестовые строки из удалённой D1
+  удалены.
+- Задача 10 проверена локально: `typecheck`, `typecheck:worker`, `build`,
+  `smoke:engine`, `smoke:bots` (первый прогон поймал известный флейк длинной
+  партии, повторный — ok); `wrangler d1 migrations apply --local` +
+  `wrangler dev` + `smoke:sync` — 60 проверок прошли (полная партия на 290
+  раундов / 8524 шага / 12667 логов в локальной D1, идемпотентность,
+  офлайн-очередь и backoff, ошибки 400/403/404/405/409/413). В Firefox:
+  с `VITE_SYNC_API_URL=http://localhost:8787` старт партии уходит в D1,
+  «Продолжить» после F5 сохраняет `gameId`; без переменной нет sync-ключей и
+  запросов `/api/`.
 
 ## Промпт для нового диалога
 

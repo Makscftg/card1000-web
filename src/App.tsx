@@ -13,6 +13,7 @@ import {
   type TableDesign,
 } from './local/design'
 import { useLocalGame } from './local/useLocalGame'
+import { useGameSync } from './local/useGameSync'
 import {
   clearSavedGame,
   loadSavedGame,
@@ -43,6 +44,13 @@ function GameScreen({
   const [initialLogCount] = useState(() =>
     session.resume ? session.resume.state.logs.length : 0
   )
+  useGameSync({
+    state: game.state,
+    scoreHistory: game.scoreHistory,
+    meId: game.meId,
+    nickname: session.nickname,
+    resume: Boolean(session.resume),
+  })
 
   const handleExit = () => {
     if (game.state.status !== 'finished') {

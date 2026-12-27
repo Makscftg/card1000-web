@@ -10,7 +10,9 @@
     "simulate": "tsx scripts/simulate.ts",
     "smoke:engine": "tsx scripts/engine-smoke.ts",
     "smoke:bots": "tsx scripts/bot-smoke.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "typecheck:worker": "tsc -p worker/tsconfig.json --noEmit",
+    "smoke:sync": "tsx scripts/sync-smoke.ts"
   },
   "dependencies": {
     "react": "^18.2.0",

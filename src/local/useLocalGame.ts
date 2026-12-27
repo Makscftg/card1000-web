@@ -14,10 +14,10 @@ import type { Card, GameState } from '../engine/types'
 import { createLocalGame } from './createGame'
 import { currentIsBot, runBotTurn } from './botTurn'
 import { clearSavedGame, saveGame, SAVE_VERSION } from './persistence'
+import { buildHistoryEntry } from './roundHistory'
 import type {
   LocalGameActions,
   LocalGameConfig,
-  RoundMark,
   ScoreHistoryEntry,
 } from './types'
 import { HUMAN_ID } from './types'
@@ -44,31 +44,6 @@ export interface UseLocalGameResult {
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message
   return String(error)
-}
-
-/** Строит запись истории по текущему состоянию партии. */
-function buildHistoryEntry(state: GameState): ScoreHistoryEntry {
-  const key = state.status === 'finished' ? state.roundNumber + 1 : state.roundNumber
-  const scores: Record<string, number> = {}
-  const marks: Record<string, RoundMark> = {}
-
-  for (const player of state.players) {
-    scores[player.id] = player.score
-    marks[player.id] = {
-      barrels: (player.barrelSlides ?? 0) + (player.isOnBarrel ? 1 : 0),
-      barrelAttempts: player.barrelAttempts ?? 0,
-      onBarrel: !!player.isOnBarrel,
-      bolts: player.bolts ?? 0,
-      writeOffs: player.writeOffs ?? 0,
-    }
-  }
-
-  return {
-    roundNumber: key,
-    scores,
-    marks,
-    writeOffLimit: state.rules?.writeOffLimit ?? 0,
-  }
 }
 
 /**
