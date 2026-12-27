@@ -10,6 +10,9 @@
   --u: min(calc(100vw / 390), calc(100dvh / 844));
   --tts-radius: calc(var(--u) * 13);
   display: flex;
+  /* В базовом .tt-root flex-direction: column; здесь нужна строка,
+     иначе justify-content: center не центрирует холст по горизонтали. */
+  flex-direction: row;
   align-items: stretch;
   justify-content: center;
   width: 100%;
