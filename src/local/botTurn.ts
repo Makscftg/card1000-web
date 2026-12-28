@@ -7,6 +7,7 @@ import {
   playCard,
   declareMarriage,
   requestTalonRedeal,
+  writeOff as engineWriteOff,
 } from '../engine/game-engine'
 import {
   chooseBid,
@@ -14,6 +15,7 @@ import {
   chooseDiscard,
   chooseFinalBid,
   chooseMarriage,
+  chooseWriteOff,
 } from '../engine/strategy'
 import { GamePhase } from '../engine/types'
 import type { Card, GameState, PlayerState } from '../engine/types'
@@ -46,6 +48,10 @@ function shouldRequestTalonRedeal(state: GameState): boolean {
 function giveTwoCards(state: GameState, bot: PlayerState): GameState {
   if (shouldRequestTalonRedeal(state)) {
     return requestTalonRedeal(state, bot.id)
+  }
+
+  if (chooseWriteOff(state, bot)) {
+    return engineWriteOff(state, bot.id)
   }
 
   const cards = chooseDiscard(bot.hand, state.trumpSuit, 2)
@@ -107,6 +113,9 @@ export function runBotTurn(state: GameState): GameState {
       return giveTwoCards(state, bot)
 
     case GamePhase.DECLARE_FINAL_BID:
+      if (chooseWriteOff(state, bot)) {
+        return engineWriteOff(state, bot.id)
+      }
       return declareFinalBid(state, bot.id, chooseFinalBid(state, bot))
 
     case GamePhase.TRICK_PLAYING:

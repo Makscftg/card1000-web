@@ -4,7 +4,7 @@
  * Все функции чистые и возвращают только легальные действия
  * (карты проверяются через getValidCards, ставки — через правила торга).
  */
-import { Card, CardInTrick, GameState, PlayerState, Suit } from './types';
+import { Card, CardInTrick, GamePhase, GameState, PlayerState, Suit } from './types';
 import { declareMarriage } from './game-engine';
 import { getValidCards, getMarriagePoints } from './trick';
 import {
@@ -32,12 +32,15 @@ export function setOpponentWeight(w: number): void {
 
 // Monte-Carlo торговля: сколько прокруток на проверку ставки
 // (0 — старая эвристика оценки руки).
-let bidSamples = envNumber('STRATEGY_BID_SAMPLES', 0);
+let bidSamples = envNumber('STRATEGY_BID_SAMPLES', 16);
 // Насколько уверенно нужно выполнять ставку, чтобы её объявить.
 let bidConfidence = envNumber('STRATEGY_BID_CONFIDENCE', 0.6);
 // Запас прочности при торговле: не ставим, если до предела силы руки
 // остаётся меньше этого значения (снижает риск провала заказа).
 let bidMargin = envNumber('STRATEGY_BID_MARGIN', 10);
+// При риске третьего болта торговля строже: выше запас и требуемая уверенность.
+const BOLT_RISK_MARGIN = 10;
+const BOLT_RISK_CONFIDENCE = 0.15;
 export function setBidMargin(m: number): void {
   bidMargin = m;
 }
@@ -189,47 +192,178 @@ export function chooseBid(
     return darkPower >= 100 - bidMargin ? 100 : null;
   }
 
+  // Учитываем риск третьего болта: следующий «нулевой» раунд (или провал
+  // заказа с нулём очков) даст третий болт и штраф. На золотом кону болт
+  // считается за два.
+  const rules = state.rules ?? {};
+  const boltIncrement = state.goldenKon ? 2 : 1;
+  const thirdBoltRisk =
+    (rules.boltAfter3Zeros ?? 'any') !== 'none' &&
+    (player.bolts ?? 0) + boltIncrement >= 3;
+  const effectiveMargin = bidMargin + (thirdBoltRisk ? BOLT_RISK_MARGIN : 0);
+  const effectiveConfidence = Math.min(
+    0.95,
+    bidConfidence + (thirdBoltRisk ? BOLT_RISK_CONFIDENCE : 0)
+  );
+
   const next = state.bid === 0 ? 100 : state.bid + step;
   if (next > maxByMarriage) return null;
+
+  // На бочке для победы нужен свой заказ, дающий score + bid >= winScore
+  // (и не меньше barrelJumpMin). Ставки ниже цели только впустую тратят
+  // попытку, поэтому либо целимся в победный заказ, либо пасуем.
+  const onBarrel = rules.barrelEnabled === true && player.isOnBarrel === true;
+  let minBid = next;
+  if (onBarrel) {
+    const winScore = rules.winScore ?? 1000;
+    const jumpMin = rules.barrelJumpMin ?? 120;
+    const targetBid = Math.max(
+      100,
+      Math.ceil((winScore - player.score) / step) * step,
+      Math.ceil(jumpMin / step) * step
+    );
+    minBid = Math.max(next, targetBid);
+  }
+  if (minBid > maxByMarriage) return null;
 
   // Верхняя оценка силы руки — быстрый отсев совсем слабых рук.
   const power = estimateHandPower(
     player.hand, state.trumpSuit, state.rules?.aceMarriage
   );
-  if (next > power - bidMargin) return null;
+  if (minBid > power - effectiveMargin) return null;
 
   if (samples > 0) {
     // Проверяем ставки от максимальной к минимальной: берём самую
     // высокую, которую рука реально выполняет с нужной вероятностью.
     const candidates: number[] = [];
-    for (let b = next; b <= maxByMarriage; b += step) candidates.push(b);
+    for (let b = minBid; b <= maxByMarriage; b += step) candidates.push(b);
 
     const discard = (hand: Card[]) => chooseDiscard(hand, null, 2);
 
     for (let i = candidates.length - 1; i >= 0; i--) {
       const bid = candidates[i];
-      if (bid > power - bidMargin) continue;
+      if (bid > power - effectiveMargin) continue;
       const chance = estimateBidMakeChance(state, player, bid, discard, {
         samples,
         policy: heuristicCard,
+        beforeCard: rolloutBeforeCard,
       });
-      if (chance >= bidConfidence) return bid;
+      if (chance >= effectiveConfidence) return bid;
     }
     return null;
   }
 
   // Эвристический запасной путь (без симуляции).
-  if (next > power) return null;
-  let raiseTo = next;
-  while (raiseTo + step <= power - bidMargin && raiseTo + step <= maxByMarriage) {
+  if (minBid > power) return null;
+  let raiseTo = minBid;
+  while (raiseTo + step <= power - effectiveMargin && raiseTo + step <= maxByMarriage) {
     raiseTo += step;
   }
   return raiseTo;
 }
 
-/** Финальный заказ: держим текущую ставку (поднимать — только риск). */
-export function chooseFinalBid(state: GameState, _player: PlayerState): number {
-  return Math.max(state.bid, 100);
+/**
+ * Финальный заказ после прикупа и сноса: держим ставку аукциона как минимум,
+ * а при сильной руке поднимаем в пределах лимита торгов.
+ */
+export function chooseFinalBid(state: GameState, player: PlayerState): number {
+  const base = Math.max(state.bid, 100);
+  const step = state.rules.biddingStep || 5;
+  const aceBonus = state.rules.aceMarriage !== 'off' &&
+    player.hand.filter((c) => c.rank === 'A').length === 4
+    ? 200
+    : 0;
+  const maxByLimit = Math.min(
+    state.rules.limitBidToMarriages
+      ? 120 + marriagePointsOf(player.hand) + aceBonus
+      : 200,
+    620
+  );
+  // Ставка уже выше лимита по руке — не понижаем.
+  if (base >= maxByLimit) return base;
+
+  // Прикуп уже получен, поэтому не добавляем talonGain (+12) из estimateHandPower.
+  const power =
+    estimateHandPower(player.hand, state.trumpSuit, state.rules?.aceMarriage) - 12;
+  let raiseTo = base;
+  while (raiseTo + step <= maxByLimit && raiseTo + step <= power - bidMargin) {
+    raiseTo += step;
+  }
+  return raiseTo;
+}
+
+/**
+ * Пора ли заказчику расписаться (write-off) вместо игры заказа.
+ *
+ * Доступность повторяет движок: роспись включена правилом, игрок — заказчик,
+ * фаза GIVE_CARDS или DECLARE_FINAL_BID, лимит росписей не превышен
+ * (на золотом кону одна роспись идёт в счёт как две).
+ *
+ * Сила руки оценивается без прикупа: в GIVE_CARDS из 10 карт сначала
+ * убираются две карты предполагаемого сноса chooseDiscard, в
+ * DECLARE_FINAL_BID рука уже 8 карт. Роспись берём только на явно
+ * безнадёжных руках (сила меньше 80% заказа), а при риске третьего болта
+ * или на бочке — уже когда рука не покрывает заказ. Штрафную (лимитную)
+ * роспись берём только на совсем безнадёжной руке либо при риске болта,
+ * чтобы не тратить росписи на средние руки.
+ */
+export function chooseWriteOff(state: GameState, player: PlayerState): boolean {
+  const rules = state?.rules;
+  if (!rules || rules.writeOffEnabled !== true) return false;
+  if (state.phase !== GamePhase.GIVE_CARDS && state.phase !== GamePhase.DECLARE_FINAL_BID) {
+    return false;
+  }
+  if (!player || player.id !== state.bidderId) return false;
+
+  const limit = rules.writeOffLimit ?? 0;
+  const used = player.writeOffs ?? 0;
+  const increment = state.goldenKon ? 2 : 1;
+  if (limit > 0 && used + increment > limit) return false;
+
+  const hand = player.hand ?? [];
+  let hand8 = hand;
+  if (state.phase === GamePhase.GIVE_CARDS) {
+    const discard = chooseDiscard(hand, state.trumpSuit ?? null, 2);
+    hand8 = hand.filter((card) => !discard.includes(card));
+  }
+
+  // Прикуп уже получен — не добавляем talonGain (+12) из estimateHandPower.
+  const power =
+    estimateHandPower(hand8, state.trumpSuit ?? null, rules.aceMarriage ?? 'off') - 12;
+  const bid = Math.max(0, state.bid ?? 0);
+  if (bid <= 0) return false;
+
+  // Явно не по силам / совсем безнадёжно.
+  const hopeless = power < bid * 0.8;
+  const utterlyHopeless = power < bid * 0.6;
+
+  const multiplier = state.goldenKon ? (rules.goldenKonMultiplier ?? 2) : 1;
+  const finalWriteOff = limit > 0 && used + increment >= limit;
+  const penalty = finalWriteOff ? (rules.writeOffThirdPenalty ?? 0) * multiplier : 0;
+
+  const boltIncrement = state.goldenKon ? 2 : 1;
+  const thirdBoltRisk =
+    (rules.boltAfter3Zeros ?? 'any') !== 'none' &&
+    (player.bolts ?? 0) + boltIncrement >= 3;
+  const onBarrel = rules.barrelEnabled === true && player.isOnBarrel === true;
+
+  if (onBarrel) {
+    // Провал на бочке сразу скатывает; роспись без штрафа сохраняет попытку.
+    // Штрафная роспись тоже скатывает, но не даёт болт.
+    if (penalty > 0) return utterlyHopeless || (thirdBoltRisk && power < bid);
+    return hopeless || (thirdBoltRisk && power < bid);
+  }
+
+  if (penalty > 0) {
+    if (rules.writeOffBidderPays === false) {
+      return hopeless || (thirdBoltRisk && power < bid);
+    }
+    if (thirdBoltRisk) return power < bid;
+    return utterlyHopeless;
+  }
+
+  if (thirdBoltRisk) return power < bid;
+  return hopeless;
 }
 
 /**
@@ -319,10 +453,54 @@ function bestCardInTrick(trick: CardInTrick[], leadSuit: Suit, trumpSuit: Suit |
   return best;
 }
 
+/**
+ * Отсекаем доминируемые выигрывающие карты. Если карта бьёт текущую взятку
+ * и в той же масти есть более слабая карта, которая тоже её бьёт, то играть
+ * сильную сейчас невыгодно: результат взятки тот же, а сильная карта
+ * тратится зря. Работаем только внутри одной масти (без «туз vs козырь»),
+ * чтобы не ломать общую стратегию.
+ */
+function pruneDominatedWinners(
+  candidates: Card[],
+  trick: CardInTrick[],
+  trumpSuit: Suit | null
+): Card[] {
+  if (!trick.length) return candidates;
+  const leadSuit = trick[0].card.suit;
+  const best = bestCardInTrick(trick, leadSuit, trumpSuit);
+  const winners = candidates.filter((card) => beats(card, best, leadSuit, trumpSuit));
+  if (winners.length < 2) return candidates;
+
+  const dominated = winners.filter((card) =>
+    winners.some(
+      (other) =>
+        other !== card &&
+        other.suit === card.suit &&
+        rankOrder(other) < rankOrder(card)
+    )
+  );
+  if (!dominated.length) return candidates;
+
+  const rest = candidates.filter((card) => !dominated.includes(card));
+  return rest.length ? rest : candidates;
+}
+
+/** Крупная карта, которую не стоит сбрасывать в проигранную взятку. */
+function isBigDumpCard(card: Card): boolean {
+  return card.rank === '10' || card.rank === 'A';
+}
+
 /** Сколько тузов игрок уже сыграл в этом раунде. */
 function acesPlayed(state: GameState, playerId: string): number {
   const all = [...state.tricks.flatMap((t) => t.cards), ...state.currentTrick];
   return all.filter((t: any) => t.playerId === playerId && t.card?.rank === 'A').length;
+}
+
+/** На руке тузовый марьяж, который ещё не разыгран. */
+function hasAceMarriageInHand(state: GameState, player: PlayerState): boolean {
+  const rule = state.rules?.aceMarriage;
+  if (!rule || rule === 'off' || player.aceMarriageAwarded) return false;
+  return player.hand.filter((c) => c.rank === 'A').length === 4;
 }
 
 /** Пора ли разыгрывать тузовый марьяж (не на первой взятке раунда). */
@@ -350,23 +528,11 @@ function chooseLead(
   valid: Card[],
   trumpSuit: Suit | null
 ): Card {
-  const aceRule = state.rules?.aceMarriage;
   const unseen = cardCounting ? unseenBySuit(state, player.id) : null;
-
-  // На первой взятке раунда тузовый марьяж не разыгрываем: если сыграть
-  // туза, движок начислит +200 сам. Берём другую карту.
-  let leadPool = valid;
-  if (
-    aceRule && aceRule !== 'off' && !player.aceMarriageAwarded &&
-    !state.rules?.marriageFromFirstTrick && (player.tricksWon ?? 0) === 0
-  ) {
-    const nonAces = leadPool.filter((c) => c.rank !== 'A');
-    if (nonAces.length) leadPool = nonAces;
-  }
 
   // Объявленный брак: бонус берём его K/Q, а не другой картой.
   const pending = player.marriagePoints && player.marriageSuit
-    ? leadPool.filter(
+    ? valid.filter(
         (c) => c.suit === player.marriageSuit && (c.rank === 'K' || c.rank === 'Q')
       )
     : [];
@@ -376,10 +542,35 @@ function chooseLead(
 
   // Тузовый марьяж — только после первой взятки и когда он реально даст очки.
   if (aceMarriageReady(state, player)) {
-    const aces = leadPool.filter((c) => c.rank === 'A');
+    const aces = valid.filter((c) => c.rank === 'A');
     if (aces.length) {
       const trumpAce = aces.find((c) => trumpSuit && c.suit === trumpSuit);
       return trumpAce || aces[0];
+    }
+  }
+
+  // Первая взятка раунда — особый розыгрыш тузов.
+  const isFirstTrickOfRound = state.tricks.length === 0 && state.currentTrick.length === 0;
+  if (isFirstTrickOfRound && state.rules?.aceMarriage && state.rules.aceMarriage !== 'off' && !player.aceMarriageAwarded) {
+    if (hasAceMarriageInHand(state, player)) {
+      // Тузовый марьяж на руке: сначала ведём 10, туза оставляем на потом.
+      const tens = valid.filter((c) => c.rank === '10');
+      if (tens.length) {
+        const nonTrumpTens = tens.filter((c) => !(trumpSuit && c.suit === trumpSuit));
+        return (nonTrumpTens.length ? nonTrumpTens : tens)[0];
+      }
+      const nonAces = valid.filter((c) => c.rank !== 'A');
+      if (nonAces.length) {
+        const nonTrumpNonAces = nonAces.filter((c) => !(trumpSuit && c.suit === trumpSuit));
+        return (nonTrumpNonAces.length ? nonTrumpNonAces : nonAces)[0];
+      }
+    } else {
+      // В обычном случае туз в приоритете над остальной эвристикой.
+      const aces = valid.filter((c) => c.rank === 'A');
+      if (aces.length) {
+        const trumpAce = aces.find((c) => trumpSuit && c.suit === trumpSuit);
+        return trumpAce || aces[0];
+      }
     }
   }
 
@@ -392,7 +583,7 @@ function chooseLead(
     return value;
   };
 
-  const best = leadPool.slice().sort((a, b) => score(b) - score(a))[0];
+  const best = valid.slice().sort((a, b) => score(b) - score(a))[0];
   return best;
 }
 
@@ -470,7 +661,7 @@ export function heuristicCard(state: GameState, player: PlayerState): Card | nul
   const nonTrump = valid.filter((c) => !(trumpSuit && c.suit === trumpSuit));
   const pool = nonTrump.length ? nonTrump : valid;
   const safe = pool.filter(
-    (c) => !isMarriagePiece(c) && c.rank !== 'A' && c.rank !== '10'
+    (c) => !isMarriagePiece(c) && !isBigDumpCard(c)
   );
   const dumpPool = safe.length ? safe : pool;
   return dumpPool.sort((a, b) => cardPower(a, trumpSuit) - cardPower(b, trumpSuit))[0];
@@ -501,6 +692,66 @@ export function chooseCard(
     if (bonus.length) return bonus[0];
   }
 
+  // Первая взятка раунда: если на руке есть туз, решение о розыгрыше тузов
+  // (туз или 10 при тузовом марьяже) детерминированное, без MC-шума.
+  if (
+    state.tricks.length === 0 && state.currentTrick.length === 0 &&
+    player.hand.some((c) => c.rank === 'A')
+  ) {
+    return heuristicCard(state, player);
+  }
+
+  const trick = state.currentTrick;
+
+  // Заказчик последним в взятке с очками: если ему ещё нужны очки для
+  // заказа, обязан взять взятку минимально сильной выигрывающей картой.
+  if (
+    player.id === state.bidderId &&
+    trick.length > 0 &&
+    trick.length === state.players.length - 1
+  ) {
+    const leadSuit = trick[0].card.suit;
+    const trickPoints = trick.reduce((sum, entry) => sum + entry.card.value, 0);
+    const myRoundPoints = state.tricks
+      .filter((t) => t.winnerId === player.id)
+      .reduce((sum, t) => sum + t.points, 0);
+    if (trickPoints > 0 && myRoundPoints + trickPoints < state.bid) {
+      const bestOnTable = bestCardInTrick(trick, leadSuit, state.trumpSuit);
+      const winning = valid
+        .filter((card) => beats(card, bestOnTable, leadSuit, state.trumpSuit))
+        .sort(
+          (a, b) =>
+            cardPower(a, state.trumpSuit) - cardPower(b, state.trumpSuit) ||
+            rankOrder(a) - rankOrder(b)
+        );
+      if (winning.length) return winning[0];
+    }
+  }
+
+  // Не сбрасываем 10/туза в уже проигранную взятку, если есть легальная
+  // младшая альтернатива, которая тоже не бьёт (MC-шум иначе выбирает сброс).
+  let candidates = valid;
+  if (trick.length > 0) {
+    const leadSuit = trick[0].card.suit;
+    const bestOnTable = bestCardInTrick(trick, leadSuit, state.trumpSuit);
+    const isLosing = (card: Card) =>
+      !beats(card, bestOnTable, leadSuit, state.trumpSuit);
+    const hasSafeLosing = valid.some(
+      (card) => isLosing(card) && !isBigDumpCard(card)
+    );
+    if (hasSafeLosing) {
+      candidates = valid.filter((card) => !(isLosing(card) && isBigDumpCard(card)));
+    }
+  }
+  if (!candidates.length) return heuristicCard(state, player);
+
+  // Доминируемые выигрывающие карты не рассматриваем в MC: слабая
+  // выигрывающая карта той же масти даёт тот же результат дешевле.
+  if (trick.length > 0) {
+    candidates = pruneDominatedWinners(candidates, trick, state.trumpSuit);
+    if (!candidates.length) return heuristicCard(state, player);
+  }
+
   // Один и тот же набор случайных рук соперников для всех кандидатов:
   // так сравниваем именно ходы, а не везение раздачи.
   const samples = sampleHands(state, player.id, rollouts);
@@ -508,7 +759,7 @@ export function chooseCard(
   let best: Card | null = null;
   let bestScore = -Infinity;
 
-  for (const card of valid) {
+  for (const card of candidates) {
     // Заказчику важнее всего выполнить свой заказ — очки соперников
     // вторичны; не-заказчику наоборот важно ещё и мешать заказчику.
     const isBidder = player.id === state.bidderId;

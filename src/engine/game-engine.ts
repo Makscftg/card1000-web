@@ -943,7 +943,8 @@ function finishTrick(gameState: GameState): GameState {
     });
     
     // Обнуляем marriagePoints после использования, чтобы не начислять повторно
-    // newState.players[leadPlayerIndex].marriagePoints = 0;
+    // и разрешить объявить следующий брак в этом же раунде.
+    newState.players[leadPlayerIndex].marriagePoints = 0;
     newState.players[leadPlayerIndex].marriageSuit = undefined;
   }
   
@@ -1040,18 +1041,21 @@ export function scoreRound(gameState: GameState): GameState {
     playerPoints.set(player.id, totalPoints);
   }
   
-  // Add marriage bonus to the player who earned it (not to trick winner)
+  // Add marriage bonus to the player who earned it (not to trick winner).
+  // Бонус хранится в самой взятке, поэтому несколько браков за раунд
+  // суммируются и начисляются ровно по одному разу.
   for (const trick of newState.tricks) {
-    if (trick.marriageBonusOwnerId) {
+    const bonus = trick.marriagePoints ?? 0;
+    if (trick.marriageBonusOwnerId && bonus > 0) {
       const currentPoints = playerPoints.get(trick.marriageBonusOwnerId) || 0;
-      // Find the player who has this marriage bonus points stored
-      const bonusPlayer = newState.players.find(p => p.id === trick.marriageBonusOwnerId);
-      if (bonusPlayer && bonusPlayer.marriagePoints > 0) {
-        playerPoints.set(trick.marriageBonusOwnerId, currentPoints + bonusPlayer.marriagePoints);
-        bonusPlayer.marriagePoints = 0; // Reset after adding
-        bonusPlayer.marriageSuit = undefined; // Also reset suit
-      }
+      playerPoints.set(trick.marriageBonusOwnerId, currentPoints + bonus);
     }
+  }
+  // После подсчёта раунда неразыгранный/закреплённый бонус не должен
+  // переживать раздачу.
+  for (const player of newState.players) {
+    player.marriagePoints = 0;
+    player.marriageSuit = undefined;
   }
     
   // Determine if bidder made their bid
@@ -1261,11 +1265,15 @@ export function applyBarrelRules(
   const knockPenalty = state.rules.barrelKnockOffPenalty ?? 0;
   const boltTriggered = ctx.boltTriggered ?? new Set<string>();
   const skipBarrelPlayers = ctx.skipBarrelPlayers ?? new Set<string>();
+  // Игроки, которые уже были на бочке и обработаны в этом раунде:
+  // не должны повторно рассматриваться как новички (например, после прыжка).
+  const barrelHandled = new Set<string>();
 
   // 1. Кто уже на бочке.
   for (const player of state.players) {
     if (!player.isOnBarrel) continue;
     if (skipBarrelPlayers.has(player.id)) continue;
+    barrelHandled.add(player.id);
 
     const isBidder = player.id === state.bidderId;
     const ownBidOk = !state.rules.barrelRequireOwnBid || isBidder;
@@ -1302,9 +1310,15 @@ export function applyBarrelRules(
     }
   }
 
-  // 2. Вход на бочку: счёт достиг порога и игра ещё не выиграна.
+  // 2. Вход на бочку: счёт достиг порога. Игрок, перепрыгнувший сразу
+  // через порог и даже winScore, всё равно обязан пройти бочку, а не
+  // становиться победителем. Прыжок с бочки (barrelHandled) не пересчитываем.
   const candidates = state.players.filter(
-    (p) => !p.isOnBarrel && p.score >= threshold && p.score < winScore
+    (p) =>
+      !p.isOnBarrel &&
+      !barrelHandled.has(p.id) &&
+      !skipBarrelPlayers.has(p.id) &&
+      p.score >= threshold
   );
   if (candidates.length === 0) return;
 
@@ -1399,7 +1413,15 @@ function advanceToNextRound(newState: GameState): GameState {
     }
   }
 
-  const scores = newState.players.map(p => p.score);
+  // Игрок на бочке не может выиграть, пока не прыгнет с неё: маскируем
+  // его счёт для проверки конца игры. Прыжок снимает isOnBarrel, поэтому
+  // легитимная победа и игра без бочки работают как раньше.
+  const winThreshold = newState.rules.need1005ToWin ? 1005 : 1000;
+  const scores = newState.players.map((p) =>
+    newState.rules.barrelEnabled && p.isOnBarrel
+      ? Math.min(p.score, winThreshold - 1)
+      : p.score
+  );
   const gameOver = isGameOver(scores, newState.rules.need1005ToWin);
 
   if (gameOver.isOver) {
@@ -1651,6 +1673,11 @@ export function canDeclareMarriageInTrick(
   if (gameState.currentTrick.length > 0) {
     return { canDeclare: false, reason: 'Marriage can be declared only when leading a trick' };
   }
+
+  // Нельзя объявлять новый брак, пока не разыгран предыдущий.
+  if ((player.marriagePoints ?? 0) > 0) {
+    return { canDeclare: false, reason: 'Previous marriage bonus is not yet resolved' };
+  }
     
   // Check if player has a marriage in hand
   const suits: Suit[] = ['hearts', 'diamonds', 'clubs', 'spades'];
@@ -1686,6 +1713,9 @@ export function declareMarriage(
   const validation = canDeclareMarriageInTrick(newState, playerId);
   if (!validation.canDeclare) {
     throw new Error(`Cannot declare marriage: ${validation.reason}`);
+  }
+  if (!hasMarriage(player.hand, suit as Suit)) {
+    throw new Error(`Cannot declare marriage: No marriage in hand for ${suit}`);
   }
     
   // Calculate marriage points (declaring new trump)

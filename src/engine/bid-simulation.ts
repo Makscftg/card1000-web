@@ -6,12 +6,16 @@
  */
 import { Card, GameState, PlayerState } from './types';
 import { playCard, clearReplayEvents } from './game-engine';
-import { simulationPoints, unseenCards, CardPolicy } from './simulation';
+import {
+  simulationPoints, unseenCards, CardPolicy, BeforeCardHook, NO_BEFORE_CARD,
+} from './simulation';
 
 export interface BidSimOptions {
   samples?: number;
   policy: CardPolicy;
   rng?: () => number;
+  /** Действие перед ходом (например, объявление брака). */
+  beforeCard?: BeforeCardHook;
 }
 
 let bidSeed = 0x2545f491 >>> 0;
@@ -34,7 +38,7 @@ function shuffle<T>(list: T[], rng: () => number): T[] {
 /**
  * Разыгрываем раунд так, будто мы выиграли торг за `bid`:
  * берём случайный прикуп, сносим две слабые карты, играем эвристикой.
- * Возвращает собранные очки (только карты, без бонусов брака).
+ * Возвращает собранные очки (карты и бонусы браков, объявленных через beforeCard).
  */
 function playAsBidder(
   state: GameState,
@@ -42,6 +46,7 @@ function playAsBidder(
   bid: number,
   discard: (hand: Card[]) => Card[],
   policy: CardPolicy,
+  beforeCard: BeforeCardHook,
   rng: () => number,
   sample: number
 ): number {
@@ -94,9 +99,12 @@ function playAsBidder(
   let guard = 0;
   while (current.phase === 'trick_playing' && guard++ < 40) {
     const player = current.players[current.currentPlayerIndex];
-    const card = policy(current, player);
+    // Политика может объявить брак перед ходом (ход от этого не заканчивается).
+    current = beforeCard(current, player);
+    const acting = current.players[current.currentPlayerIndex] ?? player;
+    const card = policy(current, acting);
     if (!card) break;
-    current = playCard(current, player.id, card);
+    current = playCard(current, acting.id, card);
   }
   clearReplayEvents(current.id);
   return simulationPoints([], current.logs, me.id);
@@ -114,6 +122,7 @@ export function estimateBidMakeChance(
 ): number {
   const samples = Math.max(1, options.samples ?? 24);
   const rng = options.rng ?? bidRandom;
+  const beforeCard = options.beforeCard ?? NO_BEFORE_CARD;
   const realRandom = Math.random;
   let made = 0;
   try {
@@ -122,7 +131,7 @@ export function estimateBidMakeChance(
     let seed = 1;
     Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32;
     for (let i = 0; i < samples; i++) {
-      const points = playAsBidder(state, me, bid, discard, options.policy, rng, i);
+      const points = playAsBidder(state, me, bid, discard, options.policy, beforeCard, rng, i);
       if (points >= bid) made++;
     }
   } finally {

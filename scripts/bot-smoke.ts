@@ -6,6 +6,7 @@ import { DEFAULT_GAME_RULES, normalizeRules } from '../src/types/gameRules'
 import type { GameRules } from '../src/types/gameRules'
 import { createLocalGame } from '../src/local/createGame'
 import { runBotTurn } from '../src/local/botTurn'
+import { chooseWriteOff } from '../src/engine/strategy'
 import { GamePhase } from '../src/engine/types'
 import type { Card, GameState, PlayerState } from '../src/engine/types'
 
@@ -57,9 +58,15 @@ function testAllPassDoesNotHang(): void {
 
 function testBidderTakesTalonAndDiscards(): void {
   console.log('bidder takes talon and gives 2 cards')
-  const giveState = runUntil(newGame(), (s) => s.phase === GamePhase.GIVE_CARDS)
+  // Слабый заказчик теперь может расписаться вместо сноса — ищем
+  // раздачу, где бот будет сносить карты.
+  const giveState = runUntil(newGame(), (s) => {
+    if (s.phase !== GamePhase.GIVE_CARDS) return false
+    const bidder = s.players.find((p) => p.id === s.bidderId)
+    return !!bidder && !chooseWriteOff(s, bidder)
+  })
   if (!giveState) {
-    check('reached give_cards phase', false)
+    check('reached give_cards phase without write-off', false)
     return
   }
 
