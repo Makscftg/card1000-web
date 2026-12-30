@@ -472,6 +472,109 @@ function mapGameRow(row: GameRow) {
   }
 }
 
+interface SnapshotPayload {
+  player: SyncPlayer
+  snapshot: Record<string, unknown>
+}
+
+function parseSnapshotPayload(body: unknown): SnapshotPayload {
+  const root = requireRecord(body, 'body')
+  const playerRaw = requireRecord(root.player, 'player')
+  const player: SyncPlayer = {
+    id: requireUuid(playerRaw.id, 'player.id'),
+    nickname: requireString(playerRaw.nickname, 'player.nickname', 100),
+  }
+
+  const snapshot = requireRecord(root.snapshot, 'snapshot')
+  const state = requireRecord(snapshot.state, 'snapshot.state')
+  const players = state.players
+  if (!Array.isArray(players) || players.length !== 3) {
+    fail(400, 'snapshot.state.players must be an array of 3 players')
+  }
+  for (let i = 0; i < players.length; i++) {
+    const playerState = requireRecord(players[i], `snapshot.state.players[${i}]`)
+    if (typeof playerState.id !== 'string' || !Array.isArray(playerState.hand)) {
+      fail(400, `snapshot.state.players[${i}] is invalid`)
+    }
+  }
+  const config = requireRecord(snapshot.config, 'snapshot.config')
+  if (typeof config.nickname !== 'string' || !isRecord(config.rules)) {
+    fail(400, 'snapshot.config is invalid')
+  }
+  if (!Array.isArray(snapshot.scoreHistory)) {
+    fail(400, 'snapshot.scoreHistory must be an array')
+  }
+  const savedAt = optionalNumber(snapshot.savedAt, 'snapshot.savedAt', Date.now(), {
+    min: 0,
+  })
+  const scoreHistory = snapshot.scoreHistory
+  const normalized = {
+    version: 3,
+    savedAt,
+    config,
+    state,
+    scoreHistory,
+  }
+
+  // JSON.stringify уже проверяет сериализуемость; итоговый размер ограничен
+  // общим лимитом тела запроса (256 КБ) в parseJsonBody.
+  return { player, snapshot: normalized }
+}
+
+async function handleSaveSnapshot(
+  request: Request,
+  env: Env,
+  gameId: string,
+  cors: CorsHeaders
+): Promise<Response> {
+  const serverTime = Date.now()
+  const body = await parseJsonBody(request)
+  const { player, snapshot } = parseSnapshotPayload(body)
+
+  const existing = await env.DB.prepare(
+    'SELECT player_id FROM games WHERE id = ?'
+  )
+    .bind(gameId)
+    .first<{ player_id: string | null }>()
+
+  if (!existing) fail(404, 'Game not found')
+  if (existing.player_id !== player.id) {
+    fail(409, 'Game belongs to another player')
+  }
+
+  const savedAt =
+    typeof snapshot.savedAt === 'number' && Number.isFinite(snapshot.savedAt)
+      ? snapshot.savedAt
+      : serverTime
+
+  await env.DB.prepare(
+    `INSERT INTO game_snapshots (
+       game_id, player_id, saved_at, updated_at, save_json, client_version
+     ) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(game_id) DO UPDATE SET
+       player_id = excluded.player_id,
+       saved_at = excluded.saved_at,
+       updated_at = excluded.updated_at,
+       save_json = excluded.save_json,
+       client_version = excluded.client_version`
+  )
+    .bind(
+      gameId,
+      player.id,
+      savedAt,
+      serverTime,
+      JSON.stringify(snapshot),
+      ''
+    )
+    .run()
+
+  return jsonResponse(
+    { ok: true, savedAt, serverTime },
+    200,
+    cors
+  )
+}
+
 async function handleHistory(
   url: URL,
   env: Env,
@@ -608,6 +711,18 @@ async function handleGetGame(
     createdAt: row.created_at,
   }))
 
+  const snapshotRow = await env.DB.prepare(
+    `SELECT saved_at, updated_at, save_json
+     FROM game_snapshots
+     WHERE game_id = ? AND player_id = ?`
+  )
+    .bind(gameId, playerId)
+    .first<{ saved_at: number | null; updated_at: number | null; save_json: string | null }>()
+
+  const snapshot = snapshotRow
+    ? parseJsonColumn(snapshotRow.save_json, null)
+    : null
+
   return jsonResponse(
     {
       ok: true,
@@ -617,6 +732,9 @@ async function handleGetGame(
       logsTotal: countRow?.total ?? 0,
       logOffset,
       logLimit,
+      snapshot,
+      snapshotSavedAt: snapshotRow?.saved_at ?? null,
+      snapshotUpdatedAt: snapshotRow?.updated_at ?? null,
       serverTime: Date.now(),
     },
     200,
@@ -674,6 +792,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       }
       const gameId = requireUuid(decodePathPart(syncMatch[1]), 'gameId')
       return await handleSync(request, env, gameId, cors)
+    }
+
+    const snapshotMatch = /^\/api\/games\/([^/]+)\/snapshot$/.exec(path)
+    if (snapshotMatch) {
+      if (method !== 'POST') {
+        return jsonResponse({ ok: false, error: 'Method not allowed' }, 405, cors, {
+          Allow: 'POST, OPTIONS',
+        })
+      }
+      const gameId = requireUuid(decodePathPart(snapshotMatch[1]), 'gameId')
+      return await handleSaveSnapshot(request, env, gameId, cors)
     }
 
     const gameMatch = /^\/api\/games\/([^/]+)$/.exec(path)

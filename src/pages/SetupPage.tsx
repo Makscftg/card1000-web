@@ -38,6 +38,8 @@ interface SetupPageProps {
   savedGame?: SavedGameSummary | null
   onContinue?: () => void
   onDeleteSaved?: () => void
+  onImportSaved?: (file: File) => void
+  importError?: string | null
   design?: TableDesign
   onDesignChange?: (design: TableDesign) => void
 }
@@ -89,6 +91,8 @@ export default function SetupPage({
   savedGame,
   onContinue,
   onDeleteSaved,
+  onImportSaved,
+  importError,
   design,
   onDesignChange,
 }: SetupPageProps) {
@@ -196,6 +200,37 @@ export default function SetupPage({
                 )}
               </div>
             </div>
+          </section>
+        )}
+
+        {onImportSaved && (
+          <section className="mt-4 rounded-2xl border border-[#2b4a3c] bg-[#071711]/70 p-4 sm:px-5 sm:py-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-bold text-[#e7efe9]">
+                  Восстановить партию из файла
+                </h2>
+                <p className="mt-1 text-[11px] text-[#8ba396]">
+                  Импорт сохранения, выгруженного из облачной истории D1.
+                </p>
+              </div>
+              <label className="cursor-pointer rounded-xl border border-[#d8b46a]/50 px-3 py-2 text-xs font-semibold text-[#d8b46a] transition hover:bg-[#d8b46a]/10">
+                Импортировать партию из файла
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    event.target.value = ''
+                    if (file) onImportSaved(file)
+                  }}
+                />
+              </label>
+            </div>
+            {importError && (
+              <p className="mt-2 text-xs text-[#f0a3a3]">{importError}</p>
+            )}
           </section>
         )}
 

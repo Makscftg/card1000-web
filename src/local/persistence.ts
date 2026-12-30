@@ -131,6 +131,19 @@ function migrateSavedGame(value: Record<string, unknown>): SavedGame | null {
 }
 
 /**
+ * Проверяет и приводит сохранение (v1/v2/v3) к актуальному формату.
+ * Возвращает `null` для битых или неподходящих данных.
+ */
+export function normalizeSavedGame(value: unknown): SavedGame | null {
+  if (!isRecord(value)) return null
+  if (value.version === 1 || value.version === 2) {
+    return migrateSavedGame(value)
+  }
+  if (isSavedGame(value)) return value
+  return null
+}
+
+/**
  * Читает активное сохранение. Возвращает `null` для отсутствующего, битого,
  * устаревшего или завершённого сохранения. Старые сохранения (v1/v2)
  * переводятся в актуальный формат.
@@ -141,13 +154,7 @@ export function loadSavedGame(): SavedGame | null {
     if (!raw) return null
 
     const parsed: unknown = JSON.parse(raw)
-    if (!isRecord(parsed)) return null
-    let save: SavedGame | null = null
-    if (parsed.version === 1 || parsed.version === 2) {
-      save = migrateSavedGame(parsed)
-    } else if (isSavedGame(parsed)) {
-      save = parsed
-    }
+    const save = normalizeSavedGame(parsed)
     if (!save) return null
     if (save.state.status === 'finished') return null
 

@@ -1,6 +1,7 @@
 import type { GameLogEntry, GameState } from '../engine/types'
 import type { ScoreHistoryEntry } from './types'
 import { buildHistoryEntry } from './roundHistory'
+import { normalizeRules, type GameRules } from '../types/gameRules'
 
 /**
  * Клиентская синхронизация истории партий с Cloudflare Worker + D1.
@@ -19,6 +20,7 @@ export const SYNC_CLIENT_VERSION = '1.0.0'
 export const CLIENT_MAX_BODY_BYTES = 220 * 1024
 const MAX_ROUNDS_PER_REQUEST = 200
 const MAX_LOGS_PER_REQUEST = 500
+const MAX_SNAPSHOT_LOGS = 200
 
 const BACKOFF_MS = [2000, 5000, 10000, 30000, 60000]
 
@@ -157,6 +159,30 @@ function clearActiveGameIf(gameId: string): void {
   }
 }
 
+/**
+ * Привязывает локальные ключи синхронизации к восстановленной партии,
+ * чтобы продолжение уходило в тот же gameId и с тем же владельцем.
+ */
+export function prepareSyncForRestore(playerId: string, gameId: string): void {
+  if (!UUID_RE.test(playerId)) {
+    throw new Error('playerId в файле восстановления не является UUID')
+  }
+  if (!UUID_RE.test(gameId)) {
+    throw new Error('gameId в файле восстановления не является UUID')
+  }
+  storageSet(SYNC_PLAYER_KEY, playerId)
+  storageSet(
+    SYNC_ACTIVE_KEY,
+    JSON.stringify({ gameId, createdAt: Date.now() })
+  )
+  const outbox = readOutbox()
+  if (outbox.games[gameId]) {
+    delete outbox.games[gameId]
+    writeOutbox(outbox)
+  }
+  resetSyncBackoff()
+}
+
 // ---------------------------------------------------------------------------
 // Хеш записи лога
 // ---------------------------------------------------------------------------
@@ -235,6 +261,16 @@ export interface PendingLog {
   data: unknown
 }
 
+export interface PendingSnapshot {
+  savedAt: number
+  config: {
+    nickname: string
+    rules: GameRules
+  }
+  state: GameState
+  scoreHistory: ScoreHistoryEntry[]
+}
+
 export interface OutboxGame {
   gameId: string
   player: SyncPlayer
@@ -244,6 +280,9 @@ export interface OutboxGame {
   roundCursor: number
   rev: number
   syncedRev: number
+  snapshot?: PendingSnapshot
+  snapshotRev?: number
+  snapshotSyncedRev?: number
 }
 
 export interface Outbox {
@@ -397,6 +436,21 @@ export function enqueueSnapshot(input: EnqueueSnapshotInput): void {
     }
   }
 
+  const snapshotHistory =
+    input.scoreHistory ?? existing?.snapshot?.scoreHistory ?? []
+  const snapshot: PendingSnapshot = {
+    savedAt: now,
+    config: {
+      nickname,
+      rules: normalizeRules(state.rules as unknown as Partial<GameRules>),
+    },
+    state: {
+      ...state,
+      logs: (state.logs ?? []).slice(-MAX_SNAPSHOT_LOGS),
+    },
+    scoreHistory: snapshotHistory,
+  }
+
   outbox.games[gameId] = {
     gameId,
     player: { id: playerId, nickname },
@@ -406,6 +460,9 @@ export function enqueueSnapshot(input: EnqueueSnapshotInput): void {
     roundCursor,
     rev: (existing?.rev ?? 0) + 1,
     syncedRev: existing?.syncedRev ?? 0,
+    snapshot,
+    snapshotRev: (existing?.snapshotRev ?? 0) + 1,
+    snapshotSyncedRev: existing?.snapshotSyncedRev ?? 0,
   }
   writeOutbox(outbox)
 }
@@ -434,12 +491,23 @@ interface SyncBatch {
   oversizeLogKey?: string
 }
 
-function gameNeedsSync(game: OutboxGame): boolean {
+function hasPendingSnapshot(game: OutboxGame): boolean {
+  return (
+    !!game.snapshot &&
+    (game.snapshotRev ?? 0) > (game.snapshotSyncedRev ?? 0)
+  )
+}
+
+function hasRegularPending(game: OutboxGame): boolean {
   return (
     game.rev > game.syncedRev ||
     Object.keys(game.rounds).length > 0 ||
     game.logs.length > 0
   )
+}
+
+function gameNeedsSync(game: OutboxGame): boolean {
+  return hasRegularPending(game) || hasPendingSnapshot(game)
 }
 
 function countPendingGames(outbox: Outbox): number {
@@ -564,40 +632,8 @@ async function runFlush(
     }
 
     const record = outbox.games[nextId]
-    const sentRev = record.rev
-    const batch = selectBatch(record)
 
-    if (!batch) {
-      const fresh = readOutbox()
-      const game = fresh.games[nextId]
-      if (game) {
-        game.syncedRev = Math.max(game.syncedRev, game.rev)
-        writeOutbox(fresh)
-      }
-      continue
-    }
-
-    if (batch.oversizeLogKey) {
-      console.warn('[sync] пропущен слишком большой лог', batch.oversizeLogKey)
-      const fresh = readOutbox()
-      const game = fresh.games[nextId]
-      if (game) {
-        game.logs = game.logs.filter((log) => log.logKey !== batch.oversizeLogKey)
-        writeOutbox(fresh)
-      }
-      continue
-    }
-
-    const url = `${apiUrl}/api/games/${encodeURIComponent(nextId)}/sync`
-    let response: Response
-    try {
-      response = await fetchImpl(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(batch.body),
-      })
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+    const failWithBackoff = (message: string): FlushResult => {
       const fresh = readOutbox()
       if (fresh.games[nextId]) {
         const attempts = (backoff.get(nextId)?.attempts ?? 0) + 1
@@ -611,62 +647,155 @@ async function runFlush(
           error: message,
         }
       }
-      continue
+      return { ok: true, sentGames, remaining: 0, retryAt: null }
     }
 
-    let responseJson: unknown = null
-    try {
-      responseJson = await response.json()
-    } catch {
-      responseJson = null
-    }
-
-    if (!response.ok) {
-      const message =
-        isRecord(responseJson) && typeof responseJson.error === 'string'
-          ? responseJson.error
-          : `HTTP ${response.status}`
-      const fresh = readOutbox()
-      if (fresh.games[nextId]) {
-        const attempts = (backoff.get(nextId)?.attempts ?? 0) + 1
-        const nextRetryAt = nowFn() + backoffDelay(attempts)
-        backoff.set(nextId, { attempts, nextRetryAt })
-        return {
-          ok: false,
-          sentGames,
-          remaining: countPendingGames(fresh),
-          retryAt: nextRetryAt,
-          error: message,
-        }
-      }
-      continue
-    }
-
-    sentGames++
-    backoff.delete(nextId)
-
-    const fresh = readOutbox()
-    const game = fresh.games[nextId]
-    if (game) {
-      for (const roundNumber of batch.sentRoundNumbers) {
-        delete game.rounds[String(roundNumber)]
-      }
-      if (batch.sentLogKeys.length > 0) {
-        const sentKeys = new Set(batch.sentLogKeys)
-        game.logs = game.logs.filter((log) => !sentKeys.has(log.logKey))
-      }
-      game.syncedRev = Math.max(game.syncedRev, sentRev)
-
-      const hasPendingItems =
-        Object.keys(game.rounds).length > 0 || game.logs.length > 0
+    const cleanupFinished = (fresh: Outbox, game: OutboxGame): void => {
       if (
         game.game.status === 'finished' &&
-        !hasPendingItems &&
-        game.rev <= game.syncedRev
+        !hasRegularPending(game) &&
+        !hasPendingSnapshot(game)
       ) {
         delete fresh.games[nextId]
         clearActiveGameIf(nextId)
       }
+    }
+
+    if (hasRegularPending(record)) {
+      const sentRev = record.rev
+      const batch = selectBatch(record)
+
+      if (!batch) {
+        const fresh = readOutbox()
+        const game = fresh.games[nextId]
+        if (game) {
+          game.syncedRev = Math.max(game.syncedRev, game.rev)
+          writeOutbox(fresh)
+        }
+        continue
+      }
+
+      if (batch.oversizeLogKey) {
+        console.warn('[sync] пропущен слишком большой лог', batch.oversizeLogKey)
+        const fresh = readOutbox()
+        const game = fresh.games[nextId]
+        if (game) {
+          game.logs = game.logs.filter((log) => log.logKey !== batch.oversizeLogKey)
+          writeOutbox(fresh)
+        }
+        continue
+      }
+
+      const url = `${apiUrl}/api/games/${encodeURIComponent(nextId)}/sync`
+      let response: Response
+      try {
+        response = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(batch.body),
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const result = failWithBackoff(message)
+        if (!result.ok) return result
+        continue
+      }
+
+      let responseJson: unknown = null
+      try {
+        responseJson = await response.json()
+      } catch {
+        responseJson = null
+      }
+
+      if (!response.ok) {
+        const message =
+          isRecord(responseJson) && typeof responseJson.error === 'string'
+            ? responseJson.error
+            : `HTTP ${response.status}`
+        const result = failWithBackoff(message)
+        if (!result.ok) return result
+        continue
+      }
+
+      sentGames++
+      backoff.delete(nextId)
+
+      const fresh = readOutbox()
+      const game = fresh.games[nextId]
+      if (game) {
+        for (const roundNumber of batch.sentRoundNumbers) {
+          delete game.rounds[String(roundNumber)]
+        }
+        if (batch.sentLogKeys.length > 0) {
+          const sentKeys = new Set(batch.sentLogKeys)
+          game.logs = game.logs.filter((log) => !sentKeys.has(log.logKey))
+        }
+        game.syncedRev = Math.max(game.syncedRev, sentRev)
+        cleanupFinished(fresh, game)
+        writeOutbox(fresh)
+      }
+      continue
+    }
+
+    if (hasPendingSnapshot(record) && record.snapshot) {
+      const snapshotRev = record.snapshotRev ?? 0
+      const url = `${apiUrl}/api/games/${encodeURIComponent(nextId)}/snapshot`
+      let response: Response
+      try {
+        response = await fetchImpl(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            player: record.player,
+            snapshot: record.snapshot,
+          }),
+        })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        const result = failWithBackoff(message)
+        if (!result.ok) return result
+        continue
+      }
+
+      let responseJson: unknown = null
+      try {
+        responseJson = await response.json()
+      } catch {
+        responseJson = null
+      }
+
+      if (!response.ok) {
+        const message =
+          isRecord(responseJson) && typeof responseJson.error === 'string'
+            ? responseJson.error
+            : `HTTP ${response.status}`
+        const result = failWithBackoff(message)
+        if (!result.ok) return result
+        continue
+      }
+
+      sentGames++
+      backoff.delete(nextId)
+
+      const fresh = readOutbox()
+      const game = fresh.games[nextId]
+      if (game) {
+        game.snapshotSyncedRev = Math.max(
+          game.snapshotSyncedRev ?? 0,
+          snapshotRev
+        )
+        cleanupFinished(fresh, game)
+        writeOutbox(fresh)
+      }
+      continue
+    }
+
+    // Неожиданное состояние: ни обычных данных, ни снапшота — снимаем флаг.
+    const fresh = readOutbox()
+    const game = fresh.games[nextId]
+    if (game) {
+      game.syncedRev = Math.max(game.syncedRev, game.rev)
       writeOutbox(fresh)
     }
   }
@@ -709,18 +838,22 @@ export function getOutboxSummary(): {
   pendingGames: number
   logs: number
   rounds: number
+  snapshots: number
 } {
   const outbox = readOutbox()
   let logs = 0
   let rounds = 0
+  let snapshots = 0
   for (const game of Object.values(outbox.games)) {
     logs += game.logs.length
     rounds += Object.keys(game.rounds).length
+    if (hasPendingSnapshot(game)) snapshots++
   }
   return {
     games: Object.keys(outbox.games).length,
     pendingGames: countPendingGames(outbox),
     logs,
     rounds,
+    snapshots,
   }
 }

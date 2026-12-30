@@ -136,7 +136,7 @@ export function useGameSync({
       state,
       meId,
       nickname,
-      scoreHistory: isFirst ? scoreHistoryRef.current : undefined,
+      scoreHistory: scoreHistoryRef.current,
       logEntries: logSlice,
     })
 

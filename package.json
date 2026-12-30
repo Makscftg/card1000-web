@@ -12,7 +12,9 @@
     "smoke:bots": "tsx scripts/bot-smoke.ts",
     "typecheck": "tsc --noEmit",
     "typecheck:worker": "tsc -p worker/tsconfig.json --noEmit",
-    "smoke:sync": "tsx scripts/sync-smoke.ts"
+    "smoke:sync": "tsx scripts/sync-smoke.ts",
+    "smoke:restore": "tsx scripts/restore-smoke.ts",
+    "restore:d1": "tsx scripts/restore-from-d1.ts"
   },
   "dependencies": {
     "react": "^18.2.0",

@@ -71,7 +71,7 @@ sync-состояния при первом продолжении подхва�
    следующим батчем. После финала и пустого outbox запись игры удаляется,
    `card1000:sync:active` очищается.
 
-## Схема D1 (`worker/migrations/0001_init.sql`)
+## Схема D1 (`worker/migrations/0001_init.sql`, `0002_game_snapshots.sql`)
 
 ```sql
 players(
@@ -120,11 +120,34 @@ game_logs(
 )
 ```
 
-Индексы: `games(player_id, updated_at DESC)` и `game_logs(game_id, ts)`.
+```sql
+-- 0002_game_snapshots.sql
+game_snapshots(
+  game_id TEXT PRIMARY KEY,
+  player_id TEXT,
+  saved_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  save_json TEXT NOT NULL,
+  client_version TEXT
+)
+```
+
+Индексы: `games(player_id, updated_at DESC)`, `game_logs(game_id, ts)` и
+`game_snapshots(player_id, updated_at DESC)`.
 `rules_json` — `GameState.rules`; `scores_json` — `{ [playerId]: score }`;
 `marks_json` — `{ [playerId]: RoundMark }`; `final_scores_json` — на финале
 `{ [playerId]: { nickname, score } }`, пока партия идёт — `NULL`;
-`data_json` — `GameLogEntry.data`. `game_snapshots` в MVP нет.
+`data_json` — `GameLogEntry.data`.
+
+`game_snapshots.save_json` хранит полный снимок активной партии в формате
+`SavedGame` v3 (`version`, `savedAt`, `config`, `state`, `scoreHistory`, логи
+обрезаны до последних 200). Клиент отправляет его в `POST
+/api/games/:gameId/snapshot` после синхронизации метаданных/раундов/логов;
+при обрыве связи снапшот остаётся в outbox и досылается вместе с остальной
+очередью. Это позволяет восстановить точную руку, прикуп и фазу раунда.
+Для старых партий без снапшота работает восстановление по `game_rounds` и
+логам (счёт, метки, история и правила сохраняются, текущий раунд
+пересдаётся заново).
 
 Идемпотентность на сервере:
 
@@ -223,6 +246,16 @@ curl -s -X POST "http://localhost:8787/api/games/$GAME_ID/sync" \
 403 (Origin), 404, 405, 409 (партия принадлежит другому `playerId`),
 413 (тело > 256 КБ), 500 (ошибка БД/Worker).
 
+### `POST /api/games/:gameId/snapshot`
+
+Тело ≤ 256 КБ: `player` (`id`, `nickname`) и `snapshot` — объект сохранения
+v3 (`savedAt`, `config`, `state`, `scoreHistory`). Партия должна уже
+существовать и принадлежать `player.id` (иначе 404/409). Ответ:
+
+```json
+{ "ok": true, "savedAt": 1798527512832, "serverTime": 1798527513000 }
+```
+
 ### `GET /api/history?playerId=<uuid>&limit=<1..100>`
 
 По умолчанию `limit=20`, максимум 100. Возвращает метаданные партий без
@@ -259,8 +292,9 @@ curl -s "http://localhost:8787/api/history?playerId=$PLAYER_ID&limit=10"
 ### `GET /api/games/:gameId?playerId=<uuid>&logLimit=<n>&logOffset=<n>`
 
 Только для владельца `playerId` (иначе 404). Возвращает метаданные, все
-раунды и логи (по умолчанию `logLimit=2000`, максимум 10000; пагинация
-`logOffset`). Поле `logsTotal` — общее число логов в БД.
+раунды, логи (по умолчанию `logLimit=2000`, максимум 10000; пагинация
+`logOffset`) и `snapshot` (полный `SavedGame` v3 или `null`, если его ещё
+нет). Поле `logsTotal` — общее число логов в БД.
 
 ```bash
 curl -s "http://localhost:8787/api/games/$GAME_ID?playerId=$PLAYER_ID&logLimit=50"
@@ -298,6 +332,31 @@ curl -s "http://localhost:8787/api/games/$GAME_ID?playerId=$PLAYER_ID&logLimit=5
 }
 ```
 
+## Восстановление партии из D1
+
+```bash
+# Собрать файл восстановления из облачной партии (gameId/playerId — UUID из D1)
+npm run restore:d1 -- \
+  --game-id <GAME_ID> \
+  --player-id <PLAYER_ID> \
+  --out /tmp/card1000-restore.json
+
+# Если нет прямого доступа к Worker, можно передать сохранённый ответ API:
+# curl -s "https://card1000-api.nvtgcbot.workers.dev/api/games/<GAME_ID>?playerId=<PLAYER_ID>&logLimit=10000" -o /tmp/game.json
+# npm run restore:d1 -- --input /tmp/game.json --out /tmp/card1000-restore.json
+```
+
+Затем открыть игру → на экране настроек «Импортировать партию из файла» →
+выбрать `card1000-restore.json` → «Продолжить». Файл имеет формат
+`card1000-restore-v1`: `{ format, savedGame, sync: { playerId, gameId } }`;
+импорт записывает `card1000:save`, `card1000:syncPlayerId` и
+`card1000:sync:active`, чтобы продолжение синхронизировалось в ту же партию.
+
+- Если в D1 есть `snapshot` — восстанавливается точное состояние (рука,
+  прикуп, фаза).
+- Если снапшота нет (партии до миграции `0002`) — восстанавливаются правила,
+  счёт, метки, номер раунда и история, а текущий раунд пересдаётся заново.
+
 ## Локальная разработка и проверки
 
 ```bash
@@ -315,6 +374,10 @@ VITE_SYNC_API_URL=http://localhost:8787 npm run dev
 # 4. Автоматический smoke: старт → раунды → офлайн-очередь → финал →
 #    дубли → валидация (нужен запущенный Worker)
 npm run smoke:sync
+npm run smoke:restore # без Worker: снапшот, история, импорт
+
+# 4b. Восстановление из D1 (локально или через боевой API)
+npm run smoke:restore
 
 # 5. Проверки типов/сборки
 npm run typecheck

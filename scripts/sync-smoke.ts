@@ -211,6 +211,19 @@ async function main(): Promise<void> {
   check('старт: roundCount = 1', game1.json?.game?.roundCount === 1, game1.json?.game?.roundCount)
   check('старт: есть раунд 1', game1.json?.rounds?.length >= 1, game1.json?.rounds?.length)
   check('старт: есть логи', game1.json?.logsTotal > 0, game1.json?.logsTotal)
+  check(
+    'старт: снапшот сохранён в D1',
+    game1.json?.snapshot?.state?.roundNumber === state0.roundNumber &&
+      game1.json?.snapshot?.config?.nickname === 'SyncSmoke' &&
+      game1.json?.snapshot?.state?.players?.length === 3,
+    game1.json?.snapshot?.state?.phase
+  )
+  check(
+    'старт: в снапшоте есть карты рук',
+    Array.isArray(game1.json?.snapshot?.state?.players?.[0]?.hand) &&
+      game1.json?.snapshot?.state?.players?.[0]?.hand?.length === 7,
+    game1.json?.snapshot?.state?.players?.[0]?.hand?.length
+  )
 
   console.log('идемпотентность логов и раундов')
   const synthetic: GameLogEntry = {
@@ -285,6 +298,12 @@ async function main(): Promise<void> {
     game2.json?.logsTotal > game1.json?.logsTotal,
     `${game2.json?.logsTotal} vs ${game1.json?.logsTotal}`
   )
+  check(
+    'снапшот обновляется вместе с партией',
+    game2.json?.snapshot?.state?.roundNumber === state.roundNumber &&
+      game2.json?.snapshot?.state?.phase === state.phase,
+    `${game2.json?.snapshot?.state?.roundNumber}/${state.roundNumber}`
+  )
 
   console.log('офлайн-очередь и backoff')
   const logsBeforeOffline = game2.json?.logsTotal ?? 0
@@ -305,6 +324,11 @@ async function main(): Promise<void> {
   check(
     'офлайн: в outbox есть неотправленные логи',
     offlineSummary.logs > 0 || offlineSummary.rounds > 0,
+    offlineSummary
+  )
+  check(
+    'офлайн: в outbox есть неотправленный снапшот',
+    offlineSummary.snapshots > 0,
     offlineSummary
   )
   const offlineResult = await flushOutbox(API_URL, { fetchImpl: failingFetch })
@@ -374,6 +398,11 @@ async function main(): Promise<void> {
     finalGame.json?.logs?.length <= 2 && finalGame.json?.logsTotal >= finalGame.json?.logs?.length,
     `${finalGame.json?.logs?.length}/${finalGame.json?.logsTotal}`
   )
+  check(
+    'финал: снапшот сохранён',
+    finalGame.json?.snapshot?.state?.status === 'finished',
+    finalGame.json?.snapshot?.state?.status
+  )
 
   console.log('история')
   const history = await api(`/api/history?playerId=${playerId}&limit=10`)
@@ -439,6 +468,44 @@ async function main(): Promise<void> {
     body: JSON.stringify(wrongOwnerBody),
   })
   check('чужой владелец при sync → 409', wrongOwner.status === 409, wrongOwner.status)
+
+  const snapshotBody = (_id: string, pid: string) =>
+    JSON.stringify({
+      player: { id: pid, nickname: 'SyncSmoke' },
+      snapshot: {
+        savedAt: Date.now(),
+        config: { nickname: 'SyncSmoke', rules: DEFAULT_GAME_RULES },
+        state: {
+          players: [
+            { id: 'you', hand: [] },
+            { id: 'bot_1', hand: [] },
+            { id: 'bot_2', hand: [] },
+          ],
+          roundNumber: 1,
+          phase: 'bidding',
+          rules: {},
+        },
+        scoreHistory: [],
+      },
+    })
+  const wrongOwnerSnapshot = await api(`/api/games/${gameId}/snapshot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: snapshotBody(gameId, uuid()),
+  })
+  check('чужой владелец снапшота → 409', wrongOwnerSnapshot.status === 409, wrongOwnerSnapshot.status)
+  const missingSnapshot = await api(`/api/games/${uuid()}/snapshot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: snapshotBody(uuid(), playerId),
+  })
+  check('снапшот для несуществующей партии → 404', missingSnapshot.status === 404, missingSnapshot.status)
+  const invalidSnapshot = await api(`/api/games/${gameId}/snapshot`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ player: { id: playerId, nickname: 'SyncSmoke' }, snapshot: { state: { players: [] } } }),
+  })
+  check('битый снапшот → 400', invalidSnapshot.status === 400, invalidSnapshot.status)
   const gameNoPlayer = await api(`/api/games/${gameId}`)
   check('GET game без playerId → 400', gameNoPlayer.status === 400, gameNoPlayer.status)
   const gameWrongPlayer = await api(`/api/games/${gameId}?playerId=${uuid()}`)

@@ -31,9 +31,17 @@ Monte-Carlo выбор карт и торговли, учёт бочки и бо
 
 Если при сборке/запуске задана переменная `VITE_SYNC_API_URL` (URL Worker API),
 клиент сохраняет анонимный `playerId`, `gameId` партии, все раунды и логи в
-Cloudflare D1 через очередь outbox в `localStorage`. Ошибки сети игру не
-блокируют; без переменной сеть не используется. Подробности, схема D1, деплой
-и отладочные запросы — в [`docs/cloud-d1.md`](./docs/cloud-d1.md).
+Cloudflare D1 через очередь outbox в `localStorage`, а также полный снапшот
+текущего состояния (`game_snapshots`) для точного продолжения после обрыва.
+Ошибки сети игру не блокируют; без переменной сеть не используется. Подробности,
+схема D1, деплой и отладочные запросы — в [`docs/cloud-d1.md`](./docs/cloud-d1.md).
+
+Восстановление партии из D1:
+
+```bash
+npm run restore:d1 -- --game-id <UUID> --player-id <UUID> --out /tmp/card1000-restore.json
+# затем в игре: «Импортировать партию из файла» → выбрать файл → «Продолжить»
+```
 
 ```bash
 # локальный Worker + D1
@@ -63,6 +71,7 @@ npm run typecheck:worker # проверка TypeScript (Worker)
 npm run smoke:engine
 npm run smoke:bots
 npm run smoke:sync   # нужен локальный Worker на :8787
+npm run smoke:restore # снапшот, история и импорт без сети
 npm run simulate  # прогон партий ботов без браузера
 npm run build     # production-сборка в dist/
 npm run preview   # предпросмотр production-сборки

@@ -19,6 +19,7 @@ import {
   loadSavedGame,
   type SavedGame,
 } from './local/persistence'
+import { importSavedGameText } from './local/restoreImport'
 import type { LocalGameConfig, ScoreHistoryEntry } from './local/types'
 import type { GameState } from './engine/types'
 
@@ -87,6 +88,7 @@ function App() {
     loadSavedGame()
   )
   const [design, setDesign] = useState<TableDesign>(() => readTableDesign())
+  const [importError, setImportError] = useState<string | null>(null)
 
   const handleDesignChange = (next: TableDesign) => {
     setDesign(next)
@@ -114,6 +116,19 @@ function App() {
   const handleDeleteSaved = () => {
     clearSavedGame()
     setSavedGame(null)
+  }
+
+  const handleImportSaved = async (file: File) => {
+    try {
+      const text = await file.text()
+      const imported = importSavedGameText(text)
+      setSavedGame(imported.savedGame)
+      setImportError(null)
+    } catch (error) {
+      setImportError(
+        error instanceof Error ? error.message : 'Не удалось импортировать партию'
+      )
+    }
   }
 
   const handleExit = () => {
@@ -167,6 +182,8 @@ function App() {
         }
           onContinue={savedGame ? handleContinue : undefined}
           onDeleteSaved={savedGame ? handleDeleteSaved : undefined}
+          onImportSaved={handleImportSaved}
+          importError={importError}
         />
       </>
     )
