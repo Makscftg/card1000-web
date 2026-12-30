@@ -24,6 +24,7 @@ import {
   resetSyncBackoff,
   startOrResumeGame,
 } from '../src/local/cloudSync'
+import { reconstructFromD1 } from '../src/local/restoreFromHistory'
 
 const API_URL = (process.env.SYNC_API_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '')
 const MAX_STEPS = Number(process.env.MAX_STEPS ?? 120000)
@@ -303,6 +304,26 @@ async function main(): Promise<void> {
     game2.json?.snapshot?.state?.roundNumber === state.roundNumber &&
       game2.json?.snapshot?.state?.phase === state.phase,
     `${game2.json?.snapshot?.state?.roundNumber}/${state.roundNumber}`
+  )
+  const restoredPayload = game2.json as any
+  if (restoredPayload?.snapshot?.state?.players) {
+    // В smoke человек играет как bot_0; для проверки точного восстановления
+    // через SavedGame v3 подменяем id на стандартный HUMAN_ID.
+    restoredPayload.snapshot.state.players = restoredPayload.snapshot.state.players.map(
+      (player: any) => (player.id === 'bot_0' ? { ...player, id: 'you' } : player)
+    )
+  }
+  const restoredFromCloud = reconstructFromD1(restoredPayload)
+  check(
+    'снапшот из D1 восстанавливает точное состояние (фаза, руки, счёт)',
+    restoredFromCloud.mode === 'snapshot' &&
+      restoredFromCloud.savedGame.state.phase === state.phase &&
+      restoredFromCloud.savedGame.state.roundNumber === state.roundNumber &&
+      JSON.stringify(restoredFromCloud.savedGame.state.players.map((p) => p.hand)) ===
+        JSON.stringify(state.players.map((p) => p.hand)) &&
+      JSON.stringify(restoredFromCloud.savedGame.state.players.map((p) => p.score)) ===
+        JSON.stringify(state.players.map((p) => p.score)),
+    restoredFromCloud.mode
   )
 
   console.log('офлайн-очередь и backoff')

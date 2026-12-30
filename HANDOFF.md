@@ -12,6 +12,12 @@
   (точный снапшот или восстановление по истории с пересдачей текущего раунда);
   `npm run smoke:restore` — проверки без сети. Подробности — в
   `docs/cloud-d1.md`.
+- Автоматизация восстановления: авто-восстановление при оставшихся sync-ключах
+  (outbox-снапшот или облако), код/ссылка `?restore=…`
+  (`src/local/recoveryCode.ts`), защита от повторного/устаревшего импорта
+  (`src/local/importDecision.ts`), индикатор облачного сохранения в игре
+  (`CloudStatusBadge` + статус из `useGameSync`), `src/local/cloudRestore.ts`,
+  `npm run verify:d1` (`scripts/verify-snapshot.ts`).
 
 - Компактный «Эскиз» — по умолчанию; новый мобильный дизайн стола (этапы 1–3 + прикуп тремя рубашками) и классический доступны в переключателе.
 - Классический дизайн из HEAD (`2aa8771`) сохранён отдельно: `src/pages/GameTableClassic.tsx`, `src/table-classic.css` (заскоплен под `.tt-classic-scope`), переключатель «Оформление стола» на `SetupPage` и в drawer «Правила» (`src/local/design.ts`, ключ `localStorage` `card1000:design` = `sketch` | `modern` | `classic`, по умолчанию `sketch`). CSS подключается условно через `<style id="tt-design-style">` (`?inline`).

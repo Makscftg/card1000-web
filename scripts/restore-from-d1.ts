@@ -108,10 +108,11 @@ async function main(): Promise<void> {
     throw new Error('В ответе нет game.id/game.playerId — укажите --game-id и --player-id')
   }
   const result = reconstructFromD1(payload)
-  const bundle = buildRestoreBundle(result.savedGame, {
-    playerId,
-    gameId,
-  })
+  const bundle = buildRestoreBundle(
+    result.savedGame,
+    { playerId, gameId },
+    result.warnings
+  )
   const json = JSON.stringify(bundle, null, 2)
 
   const log = args.out ? console.log : console.error

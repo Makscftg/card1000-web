@@ -14,7 +14,8 @@
     "typecheck:worker": "tsc -p worker/tsconfig.json --noEmit",
     "smoke:sync": "tsx scripts/sync-smoke.ts",
     "smoke:restore": "tsx scripts/restore-smoke.ts",
-    "restore:d1": "tsx scripts/restore-from-d1.ts"
+    "restore:d1": "tsx scripts/restore-from-d1.ts",
+    "verify:d1": "tsx scripts/verify-snapshot.ts"
   },
   "dependencies": {
     "react": "^18.2.0",

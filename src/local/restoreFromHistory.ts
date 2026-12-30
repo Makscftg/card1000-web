@@ -295,7 +295,6 @@ export function reconstructFromD1(
   if (!payload || !isRecord(payload.game)) {
     throw new Error('Некорректный ответ API: нет game')
   }
-  const now = options.now ?? Date.now()
   const warnings: string[] = []
 
   if (payload.snapshot) {
@@ -305,7 +304,7 @@ export function reconstructFromD1(
         throw new Error('Партия уже завершена — продолжать её нельзя')
       }
       return {
-        savedGame: { ...snapshot, savedAt: now },
+        savedGame: snapshot,
         mode: 'snapshot',
         warnings,
       }

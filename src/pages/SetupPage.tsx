@@ -39,7 +39,13 @@ interface SetupPageProps {
   onContinue?: () => void
   onDeleteSaved?: () => void
   onImportSaved?: (file: File) => void
+  onRestoreCode?: (code: string) => void
+  restoringCode?: boolean
+  autoRestoring?: boolean
   importError?: string | null
+  importMessage?: string | null
+  recoveryCode?: string | null
+  recoveryLink?: string | null
   design?: TableDesign
   onDesignChange?: (design: TableDesign) => void
 }
@@ -92,7 +98,13 @@ export default function SetupPage({
   onContinue,
   onDeleteSaved,
   onImportSaved,
+  onRestoreCode,
+  restoringCode,
+  autoRestoring,
   importError,
+  importMessage,
+  recoveryCode,
+  recoveryLink,
   design,
   onDesignChange,
 }: SetupPageProps) {
@@ -108,6 +120,8 @@ export default function SetupPage({
   const [redealNotifications, setRedealNotifications] = useState<RedealNotificationMode>(() =>
     readRedealNotificationMode(HUMAN_ID)
   )
+  const [restoreCodeInput, setRestoreCodeInput] = useState('')
+  const [copied, setCopied] = useState<'code' | 'link' | null>(null)
   const [localDesign, setLocalDesign] = useState<TableDesign>(() =>
     design ?? readTableDesign()
   )
@@ -153,6 +167,22 @@ export default function SetupPage({
     onStart({ nickname, rules })
   }
 
+  const copyText = async (value: string, kind: 'code' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(kind)
+      window.setTimeout(() => setCopied(null), 1500)
+    } catch {
+      // clipboard недоступен — пользователь может скопировать вручную
+    }
+  }
+
+  const handleRestoreCode = () => {
+    const value = restoreCodeInput.trim()
+    if (!value || !onRestoreCode) return
+    onRestoreCode(value)
+  }
+
   return (
     <div className="min-h-screen bg-[#050d0a] px-4 py-6 text-[#f1f6f2] sm:py-10">
       <div className="mx-auto w-full max-w-[720px]">
@@ -164,6 +194,24 @@ export default function SetupPage({
             Локальная игра с двумя ботами. Без сервера и регистрации
           </p>
         </header>
+
+        {autoRestoring && (
+          <section className="mt-4 rounded-2xl border border-[#2b4a3c] bg-[#071711]/70 px-4 py-3 text-xs text-[#a3b9ae]">
+            Проверяем облачную партию…
+          </section>
+        )}
+
+        {(importError || importMessage) && (
+          <section
+            className={`mt-4 rounded-2xl border px-4 py-3 text-xs ${
+              importError
+                ? 'border-[#6b3535] bg-[#1f0d0d]/70 text-[#f0a3a3]'
+                : 'border-[#2b5b42] bg-[#0b2018]/80 text-[#a8dcb9]'
+            }`}
+          >
+            {importError ?? importMessage}
+          </section>
+        )}
 
         {savedGame && onContinue && (
           <section className="mt-4 rounded-2xl border border-[#d8b46a]/35 bg-[#0b2018]/90 p-4 sm:p-5">
@@ -200,36 +248,96 @@ export default function SetupPage({
                 )}
               </div>
             </div>
+
+            {(recoveryLink || recoveryCode) && (
+              <div className="mt-4 border-t border-[#d8b46a]/10 pt-3">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#8ba396]">
+                  Код восстановления партии
+                </div>
+                <p className="mt-1 text-[11px] text-[#8ba396]">
+                  Сохраните ссылку или код: по ним можно продолжить партию даже
+                  после очистки данных браузера или на другом устройстве.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {recoveryLink && (
+                    <button
+                      type="button"
+                      onClick={() => void copyText(recoveryLink, 'link')}
+                      className="rounded-lg border border-[#476b59] px-2.5 py-1.5 text-[11px] font-semibold text-[#d8b46a] transition hover:bg-[#d8b46a]/10"
+                    >
+                      {copied === 'link' ? 'Ссылка скопирована' : 'Скопировать ссылку'}
+                    </button>
+                  )}
+                  {recoveryCode && (
+                    <button
+                      type="button"
+                      onClick={() => void copyText(recoveryCode, 'code')}
+                      className="rounded-lg border border-[#476b59] px-2.5 py-1.5 text-[11px] font-semibold text-[#d8b46a] transition hover:bg-[#d8b46a]/10"
+                    >
+                      {copied === 'code' ? 'Код скопирован' : 'Скопировать код'}
+                    </button>
+                  )}
+                </div>
+                {recoveryCode && (
+                  <textarea
+                    readOnly
+                    value={recoveryCode}
+                    rows={2}
+                    onFocus={(event) => event.currentTarget.select()}
+                    className="mt-2 w-full resize-none rounded-lg border border-[#2b4a3c] bg-[#0b1c15] px-2 py-1.5 font-mono text-[10px] text-[#a3b9ae] outline-none"
+                  />
+                )}
+              </div>
+            )}
           </section>
         )}
 
-        {onImportSaved && (
+        {(onImportSaved || onRestoreCode) && (
           <section className="mt-4 rounded-2xl border border-[#2b4a3c] bg-[#071711]/70 p-4 sm:px-5 sm:py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold text-[#e7efe9]">
-                  Восстановить партию из файла
+                  Восстановить партию
                 </h2>
                 <p className="mt-1 text-[11px] text-[#8ba396]">
-                  Импорт сохранения, выгруженного из облачной истории D1.
+                  Из облака по коду/ссылке или импортом файла сохранения из D1.
                 </p>
               </div>
-              <label className="cursor-pointer rounded-xl border border-[#d8b46a]/50 px-3 py-2 text-xs font-semibold text-[#d8b46a] transition hover:bg-[#d8b46a]/10">
-                Импортировать партию из файла
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  className="sr-only"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    event.target.value = ''
-                    if (file) onImportSaved(file)
-                  }}
-                />
-              </label>
+              {onImportSaved && (
+                <label className="cursor-pointer rounded-xl border border-[#d8b46a]/50 px-3 py-2 text-xs font-semibold text-[#d8b46a] transition hover:bg-[#d8b46a]/10">
+                  Импортировать партию из файла
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      event.target.value = ''
+                      if (file) onImportSaved(file)
+                    }}
+                  />
+                </label>
+              )}
             </div>
-            {importError && (
-              <p className="mt-2 text-xs text-[#f0a3a3]">{importError}</p>
+            {onRestoreCode && (
+              <div className="mt-3 flex flex-col gap-2 border-t border-[#d8b46a]/10 pt-3 sm:flex-row">
+                <input
+                  type="text"
+                  value={restoreCodeInput}
+                  onChange={(event) => setRestoreCodeInput(event.target.value)}
+                  placeholder="Вставьте код восстановления или ссылку ?restore=…"
+                  autoComplete="off"
+                  className="min-w-0 flex-1 rounded-xl border border-[#2b4a3c] bg-[#0b1c15] px-3 py-2 text-xs text-[#f1f6f2] outline-none placeholder:text-[#6f8679] focus:border-[#d8b46a]/70"
+                />
+                <button
+                  type="button"
+                  disabled={!restoreCodeInput.trim() || restoringCode}
+                  onClick={handleRestoreCode}
+                  className="rounded-xl border border-[#d8b46a]/60 bg-[#d8b46a] px-3 py-2 text-xs font-bold text-[#12241b] transition hover:bg-[#e5c67f] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {restoringCode ? 'Восстанавливаем…' : 'Восстановить по коду'}
+                </button>
+              </div>
             )}
           </section>
         )}

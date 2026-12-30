@@ -163,7 +163,11 @@ function clearActiveGameIf(gameId: string): void {
  * Привязывает локальные ключи синхронизации к восстановленной партии,
  * чтобы продолжение уходило в тот же gameId и с тем же владельцем.
  */
-export function prepareSyncForRestore(playerId: string, gameId: string): void {
+export function prepareSyncForRestore(
+  playerId: string,
+  gameId: string,
+  options: { keepOutbox?: boolean } = {}
+): void {
   if (!UUID_RE.test(playerId)) {
     throw new Error('playerId в файле восстановления не является UUID')
   }
@@ -175,12 +179,65 @@ export function prepareSyncForRestore(playerId: string, gameId: string): void {
     SYNC_ACTIVE_KEY,
     JSON.stringify({ gameId, createdAt: Date.now() })
   )
-  const outbox = readOutbox()
-  if (outbox.games[gameId]) {
-    delete outbox.games[gameId]
-    writeOutbox(outbox)
+  if (!options.keepOutbox) {
+    const outbox = readOutbox()
+    if (outbox.games[gameId]) {
+      delete outbox.games[gameId]
+      writeOutbox(outbox)
+    }
   }
   resetSyncBackoff()
+}
+
+/** Текущая активная облачная партия из localStorage (если есть). */
+export function getActiveSyncInfo(): { playerId: string; gameId: string } | null {
+  const playerId = storageGet(SYNC_PLAYER_KEY)
+  if (!playerId || !UUID_RE.test(playerId)) return null
+  const raw = storageGet(SYNC_ACTIVE_KEY)
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (
+      isRecord(parsed) &&
+      typeof parsed.gameId === 'string' &&
+      UUID_RE.test(parsed.gameId)
+    ) {
+      return { playerId, gameId: parsed.gameId }
+    }
+  } catch {
+    // битое значение
+  }
+  return null
+}
+
+/** Забывает локальную активную партию (явный выход/удаление сохранения). */
+export function clearActiveGameSync(): void {
+  const info = getActiveSyncInfo()
+  storageRemove(SYNC_ACTIVE_KEY)
+  if (!info) return
+  const outbox = readOutbox()
+  if (outbox.games[info.gameId]) {
+    delete outbox.games[info.gameId]
+    writeOutbox(outbox)
+  }
+}
+
+/** Последний неотправленный снапшот партии из локального outbox. */
+export function getPendingSnapshotSavedGame(gameId: string): {
+  savedAt: number
+  config: { nickname: string; rules: GameRules }
+  state: GameState
+  scoreHistory: ScoreHistoryEntry[]
+} | null {
+  const outbox = readOutbox()
+  const snapshot = outbox.games[gameId]?.snapshot
+  if (!snapshot) return null
+  return {
+    savedAt: snapshot.savedAt,
+    config: snapshot.config,
+    state: snapshot.state,
+    scoreHistory: snapshot.scoreHistory,
+  }
 }
 
 // ---------------------------------------------------------------------------

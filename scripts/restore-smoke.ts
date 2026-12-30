@@ -16,10 +16,18 @@ import {
   getOutboxSummary,
 } from '../src/local/cloudSync'
 import {
+  applyImportedSavedGame,
   buildRestoreBundle,
   importSavedGameText,
   parseRestoreText,
 } from '../src/local/restoreImport'
+import { compareImportWithLocal } from '../src/local/importDecision'
+import {
+  buildRecoveryLink,
+  encodeRecoveryCode,
+  parseRecoveryCode,
+} from '../src/local/recoveryCode'
+import { restoreGameFromCloud } from '../src/local/cloudRestore'
 import {
   reconstructFromD1,
   type D1GameResponse,
@@ -90,7 +98,7 @@ function makeMeta(
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   setRollouts(0)
 
   console.log('снапшот: точное восстановление')
@@ -271,6 +279,111 @@ function main(): void {
   }
   check('партию можно продолжить (пас игрока)', passOk)
 
+  console.log('код восстановления и ссылка')
+  const info = { playerId, gameId }
+  const code = encodeRecoveryCode(info)
+  check('код имеет префикс', code.startsWith('card1000-restore:'))
+  check(
+    'код разбирается обратно',
+    JSON.stringify(parseRecoveryCode(code)) === JSON.stringify(info)
+  )
+  const link = buildRecoveryLink(info, {
+    origin: 'https://makscftg.github.io',
+    pathname: '/card1000-web/',
+  })
+  check(
+    'ссылка содержит ?restore=',
+    link.startsWith('https://makscftg.github.io/card1000-web/?restore='),
+    link
+  )
+  check(
+    'ссылка разбирается обратно',
+    JSON.stringify(parseRecoveryCode(link)) === JSON.stringify(info)
+  )
+  let badCodeRejected = false
+  try {
+    parseRecoveryCode('not-a-code')
+  } catch {
+    badCodeRejected = true
+  }
+  check('битый код отклоняется', badCodeRejected)
+
+  console.log('сравнение импорта с локальной партией')
+  const importedExact = parseRestoreText(JSON.stringify(bundle))
+  check(
+    'без локального сохранения — импорт применяется',
+    compareImportWithLocal(importedExact, null, null).decision === 'apply'
+  )
+  check(
+    'повторный тот же файл — already imported',
+    compareImportWithLocal(importedExact, importedExact.savedGame, {
+      playerId,
+      gameId,
+    }).decision === 'same'
+  )
+  const newerLocal: SavedGame = {
+    ...importedExact.savedGame,
+    savedAt: importedExact.savedGame.savedAt + 5000,
+  }
+  check(
+    'локальная партия новее — требуется подтверждение',
+    compareImportWithLocal(importedExact, newerLocal, {
+      playerId,
+      gameId,
+    }).decision === 'confirm-older'
+  )
+  const olderLocal: SavedGame = {
+    ...importedExact.savedGame,
+    state: {
+      ...importedExact.savedGame.state,
+      roundNumber: importedExact.savedGame.state.roundNumber - 1,
+    },
+  }
+  check(
+    'файл новее локальной партии — применяется',
+    compareImportWithLocal(importedExact, olderLocal, {
+      playerId,
+      gameId,
+    }).decision === 'apply-newer'
+  )
+  check(
+    'другая партия — требуется подтверждение',
+    compareImportWithLocal(importedExact, newerLocal, {
+      playerId,
+      gameId: uuid(),
+    }).decision === 'confirm-different'
+  )
+
+  console.log('облачное восстановление (fetch mock)')
+  const cloudRestored = await restoreGameFromCloud(
+    { playerId, gameId },
+    {
+      apiUrl: 'https://example.test',
+      fetchImpl: (async () =>
+        new Response(JSON.stringify(snapshotPayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })) as typeof fetch,
+    }
+  )
+  check('облако: режим snapshot', cloudRestored.mode === 'snapshot')
+  check(
+    'облако: состояние совпадает',
+    cloudRestored.savedGame.state.phase === state.phase &&
+      cloudRestored.savedGame.state.roundNumber === state.roundNumber
+  )
+  const reimported = {
+    savedGame: cloudRestored.savedGame,
+    sync: cloudRestored.sync,
+    notes: cloudRestored.warnings,
+  }
+  applyImportedSavedGame(reimported)
+  check(
+    'облако: сохранение и sync-ключи записаны',
+    loadSavedGame()?.state.roundNumber === state.roundNumber &&
+      memoryStorage.getItem(SYNC_PLAYER_KEY) === playerId
+  )
+
   console.log('ошибки')
   let finishedRejected = false
   try {
@@ -298,4 +411,7 @@ function main(): void {
   console.log('Все проверки восстановления пройдены.')
 }
 
-main()
+main().catch((error) => {
+  console.error('Smoke-тест восстановления упал:', error)
+  process.exit(1)
+})

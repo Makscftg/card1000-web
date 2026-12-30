@@ -43,6 +43,13 @@ npm run restore:d1 -- --game-id <UUID> --player-id <UUID> --out /tmp/card1000-re
 # затем в игре: «Импортировать партию из файла» → выбрать файл → «Продолжить»
 ```
 
+Если сохранение пропало, но ключи синхронизации в браузере остались, партия
+восстанавливается из облака автоматически. Для полной очистки данных или
+другого устройства на экране настроек показываются код и ссылка восстановления
+(`?restore=…`). Повторный/устаревший импорт не перезаписывает прогресс без
+подтверждения. Проверить снапшот в D1: `npm run verify:d1 -- --game-id <UUID>
+--player-id <UUID>`.
+
 ```bash
 # локальный Worker + D1
 npx wrangler d1 migrations apply card1000_history --local -c worker/wrangler.toml
@@ -71,7 +78,8 @@ npm run typecheck:worker # проверка TypeScript (Worker)
 npm run smoke:engine
 npm run smoke:bots
 npm run smoke:sync   # нужен локальный Worker на :8787
-npm run smoke:restore # снапшот, история и импорт без сети
+npm run smoke:restore # снапшот, история, импорт и код восстановления без сети
+npm run verify:d1 -- --game-id <UUID> --player-id <UUID> # проверка снапшота в D1
 npm run simulate  # прогон партий ботов без браузера
 npm run build     # production-сборка в dist/
 npm run preview   # предпросмотр production-сборки
