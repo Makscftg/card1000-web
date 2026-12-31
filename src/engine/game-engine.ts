@@ -1147,26 +1147,7 @@ export function scoreRound(gameState: GameState): GameState {
   });
 
   // 555 / −555 — обнуление счёта после всех начислений и штрафов.
-  for (const player of newState.players) {
-    if (newState.rules.resetAt555 && player.score === 555) {
-      addLog(newState, {
-        playerId: player.id,
-        action: 'RESET_555',
-        data: { score: player.score },
-        description: `${player.nickname} reached 555 — score reset to 0`
-      });
-      player.score = 0;
-    }
-    if (newState.rules.resetAtMinus555 && player.score === -555) {
-      addLog(newState, {
-        playerId: player.id,
-        action: 'RESET_MINUS_555',
-        data: { score: player.score },
-        description: `${player.nickname} reached -555 — score reset to 0`
-      });
-      player.score = 0;
-    }
-  }
+  applySpecialScoreResets(newState);
 
   addLog(newState, {
     playerId: undefined,
@@ -1368,6 +1349,33 @@ export function applyBarrelRules(
 }
 
 /**
+ * Особые счета 555 / −555: обнуление после всех начислений и штрафов.
+ * Должно вызываться во всех ветках, где меняется счёт (подсчёт раунда и роспись).
+ */
+function applySpecialScoreResets(state: GameState): void {
+  for (const player of state.players) {
+    if (state.rules.resetAt555 && player.score === 555) {
+      addLog(state, {
+        playerId: player.id,
+        action: 'RESET_555',
+        data: { score: player.score },
+        description: `${player.nickname} reached 555 — score reset to 0`
+      });
+      player.score = 0;
+    }
+    if (state.rules.resetAtMinus555 && player.score === -555) {
+      addLog(state, {
+        playerId: player.id,
+        action: 'RESET_MINUS_555',
+        data: { score: player.score },
+        description: `${player.nickname} reached -555 — score reset to 0`
+      });
+      player.score = 0;
+    }
+  }
+}
+
+/**
  * Проверка конца игры и переход к следующему раунду (общая для подсчёта и росписи).
  */
 function advanceToNextRound(newState: GameState): GameState {
@@ -1549,6 +1557,10 @@ export function writeOff(gameState: GameState, playerId: string): GameState {
   if (barrelEnabled) {
     applyBarrelRules(newState, new Map(), { skipBarrelPlayers: barrelHandled });
   }
+
+  // Роспись тоже меняет счёт (доля соперникам, вычет заказа, штраф),
+  // поэтому 555 / −555 нужно проверять и здесь.
+  applySpecialScoreResets(newState);
 
   addLog(newState, {
     playerId,

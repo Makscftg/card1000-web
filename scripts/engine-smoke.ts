@@ -1835,6 +1835,77 @@ function testBidMonteCarloAndStateAwareness(): void {
   )
 }
 
+function testSpecialScoreResets(): void {
+  console.log('special scores: 555 / -555 reset in scoring and write-off')
+  const rules: Partial<GameState['rules']> = {
+    resetAt555: true,
+    resetAtMinus555: true,
+    barrelEnabled: false,
+    boltAfter3Zeros: 'none',
+  }
+  const hasLog = (state: GameState, action: string): boolean =>
+    state.logs.some((entry) => entry.action === action)
+
+  // Подсчёт раунда: соперник добирает 50 до 555 -> 0.
+  const scored = createGameState('smoke-reset-555-score', PLAYERS, rules)
+  scored.phase = GamePhase.TRICK_PLAYING
+  scored.bidderId = 'p0'
+  scored.bid = 100
+  scored.players[0].score = 500
+  scored.players[1].score = 505
+  scored.tricks = [
+    { cards: [], winnerId: 'p0', points: 100 },
+    { cards: [], winnerId: 'p1', points: 50 },
+  ]
+  const scoredNext = scoreRound(scored)
+  check(
+    'scoreRound resets 555 to 0',
+    scoredNext.players[1].score === 0 && hasLog(scoredNext, 'RESET_555'),
+    `${scoredNext.players[1].score}/${hasLog(scoredNext, 'RESET_555')}`
+  )
+
+  // Подсчёт раунда: заказчик не добрал заказ и попадает на -555 -> 0.
+  const scoredMinus = createGameState('smoke-reset-minus555-score', PLAYERS, rules)
+  scoredMinus.phase = GamePhase.TRICK_PLAYING
+  scoredMinus.bidderId = 'p0'
+  scoredMinus.bid = 100
+  scoredMinus.players[0].score = -455
+  scoredMinus.tricks = [{ cards: [], winnerId: 'p1', points: 100 }]
+  const scoredMinusNext = scoreRound(scoredMinus)
+  check(
+    'scoreRound resets -555 to 0',
+    scoredMinusNext.players[0].score === 0 && hasLog(scoredMinusNext, 'RESET_MINUS_555'),
+    `${scoredMinusNext.players[0].score}/${hasLog(scoredMinusNext, 'RESET_MINUS_555')}`
+  )
+
+  // Роспись: соперник получает долю 50 и попадает на 555 -> 0.
+  const writeOff555 = createGameState('smoke-reset-555-writeoff', PLAYERS, rules)
+  writeOff555.phase = GamePhase.DECLARE_FINAL_BID
+  writeOff555.bidderId = 'p0'
+  writeOff555.bid = 100
+  writeOff555.players[0].score = 300
+  writeOff555.players[1].score = 505
+  const writeOffNext = writeOff(writeOff555, 'p0')
+  check(
+    'writeOff resets 555 to 0',
+    writeOffNext.players[1].score === 0 && hasLog(writeOffNext, 'RESET_555'),
+    `${writeOffNext.players[1].score}/${hasLog(writeOffNext, 'RESET_555')}`
+  )
+
+  // Роспись: заказчик платит заказ и попадает на -555 -> 0.
+  const writeOffMinus = createGameState('smoke-reset-minus555-writeoff', PLAYERS, rules)
+  writeOffMinus.phase = GamePhase.DECLARE_FINAL_BID
+  writeOffMinus.bidderId = 'p0'
+  writeOffMinus.bid = 100
+  writeOffMinus.players[0].score = -455
+  const writeOffMinusNext = writeOff(writeOffMinus, 'p0')
+  check(
+    'writeOff resets -555 to 0',
+    writeOffMinusNext.players[0].score === 0 && hasLog(writeOffMinusNext, 'RESET_MINUS_555'),
+    `${writeOffMinusNext.players[0].score}/${hasLog(writeOffMinusNext, 'RESET_MINUS_555')}`
+  )
+}
+
 function main(): void {
   try {
     testDeal()
@@ -1852,6 +1923,7 @@ function main(): void {
     testBotDeclaresTwoMarriages()
     testBidMonteCarloAndStateAwareness()
     testBarrelCannotBeSkipped()
+    testSpecialScoreResets()
     testRedealNotificationData()
   } catch (error) {
     failures++
