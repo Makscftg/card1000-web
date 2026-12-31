@@ -12,7 +12,7 @@ import {
 import {
   chooseBid,
   chooseCard,
-  chooseDiscard,
+  chooseDiscardForBot,
   chooseFinalBid,
   chooseMarriage,
   chooseWriteOff,
@@ -54,7 +54,7 @@ function giveTwoCards(state: GameState, bot: PlayerState): GameState {
     return engineWriteOff(state, bot.id)
   }
 
-  const cards = chooseDiscard(bot.hand, state.trumpSuit, 2)
+  const cards = chooseDiscardForBot(state, bot)
   const targets = state.players
     .filter((p) => p.id !== bot.id)
     .map((p) => p.id)

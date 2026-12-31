@@ -118,6 +118,21 @@ function testMarriageDeclaredAndPlayed(): void {
   ensureCardInHand(leadState, bot, king)
   ensureCardInHand(leadState, bot, queen)
 
+  // Тест про червовый брак: убираем из руки бота возможные пары K+Q
+  // других мастей, иначе chooseMarriage может выбрать другую масть.
+  for (const suit of ['diamonds', 'clubs', 'spades'] as const) {
+    const suitCards = bot.hand.filter((c) => c.suit === suit)
+    if (!suitCards.some((c) => c.rank === 'K') || !suitCards.some((c) => c.rank === 'Q')) {
+      continue
+    }
+    const extra = suitCards.find((c) => c.rank === 'K' || c.rank === 'Q')!
+    const donor = leadState.players.find(
+      (p) => p.id !== bot.id && p.hand.some((c) => c.rank !== 'K' && c.rank !== 'Q')
+    )
+    const donorCard = donor?.hand.find((c) => c.rank !== 'K' && c.rank !== 'Q')
+    if (donor && donorCard) swapCards(donor, donorCard, bot, extra)
+  }
+
   bot.marriagePoints = 0
   bot.marriageSuit = undefined
 

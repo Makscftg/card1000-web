@@ -20,7 +20,11 @@ const rolloutBeforeCard: BeforeCardHook = (state, player) => {
   if (!suit) return state;
   return declareMarriage(state, player.id, suit);
 };
-import { estimateBidMakeChance } from './bid-simulation';
+import {
+  estimateBidMakeChance,
+  estimateFinalBidMakeChanceWithSamples,
+  simulatePostTalonBidderPoints,
+} from './bid-simulation';
 import { env, envNumber } from './env';
 
 /** Сколько прокруток Monte-Carlo делать на ход (0 — только эвристика). */
@@ -69,6 +73,13 @@ export function getCardCounting(): boolean {
 let bidBonus = envNumber('STRATEGY_BID_BONUS', 60);
 export function setBidBonus(v: number): void {
   bidBonus = v;
+}
+/** Сколько сэмплов и кандидатов сноса оценивать Монте-Карло. */
+let discardSamples = envNumber('STRATEGY_DISCARD_SAMPLES', 8);
+let discardCandidates = envNumber('STRATEGY_DISCARD_CANDIDATES', 8);
+export function setDiscardOptions(samples: number, candidates: number): void {
+  discardSamples = samples;
+  discardCandidates = candidates;
 }
 
 const SUITS: Suit[] = ['hearts', 'diamonds', 'clubs', 'spades'];
@@ -196,15 +207,21 @@ export function chooseBid(
   // заказа с нулём очков) даст третий болт и штраф. На золотом кону болт
   // считается за два.
   const rules = state.rules ?? {};
+  const onBarrel = rules.barrelEnabled === true && player.isOnBarrel === true;
   const boltIncrement = state.goldenKon ? 2 : 1;
   const thirdBoltRisk =
     (rules.boltAfter3Zeros ?? 'any') !== 'none' &&
     (player.bolts ?? 0) + boltIncrement >= 3;
-  const effectiveMargin = bidMargin + (thirdBoltRisk ? BOLT_RISK_MARGIN : 0);
-  const effectiveConfidence = Math.min(
-    0.95,
-    bidConfidence + (thirdBoltRisk ? BOLT_RISK_CONFIDENCE : 0)
-  );
+  const effectiveMargin =
+    (onBarrel ? 0 : bidMargin) + (thirdBoltRisk ? BOLT_RISK_MARGIN : 0);
+  // На бочке пас всё равно ведёт к скату через три раунда, поэтому
+  // рискуем: заметно снижаем требуемую уверенность.
+  const effectiveConfidence = onBarrel
+    ? Math.max(0.25, bidConfidence - 0.3)
+    : Math.min(
+        0.95,
+        bidConfidence + (thirdBoltRisk ? BOLT_RISK_CONFIDENCE : 0)
+      );
 
   const next = state.bid === 0 ? 100 : state.bid + step;
   if (next > maxByMarriage) return null;
@@ -212,7 +229,6 @@ export function chooseBid(
   // На бочке для победы нужен свой заказ, дающий score + bid >= winScore
   // (и не меньше barrelJumpMin). Ставки ниже цели только впустую тратят
   // попытку, поэтому либо целимся в победный заказ, либо пасуем.
-  const onBarrel = rules.barrelEnabled === true && player.isOnBarrel === true;
   let minBid = next;
   if (onBarrel) {
     const winScore = rules.winScore ?? 1000;
@@ -230,7 +246,7 @@ export function chooseBid(
   const power = estimateHandPower(
     player.hand, state.trumpSuit, state.rules?.aceMarriage
   );
-  if (minBid > power - effectiveMargin) return null;
+  if (!onBarrel && minBid > power - effectiveMargin) return null;
 
   if (samples > 0) {
     // Проверяем ставки от максимальной к минимальной: берём самую
@@ -242,7 +258,7 @@ export function chooseBid(
 
     for (let i = candidates.length - 1; i >= 0; i--) {
       const bid = candidates[i];
-      if (bid > power - effectiveMargin) continue;
+      if (!onBarrel && bid > power - effectiveMargin) continue;
       const chance = estimateBidMakeChance(state, player, bid, discard, {
         samples,
         policy: heuristicCard,
@@ -254,8 +270,9 @@ export function chooseBid(
   }
 
   // Эвристический запасной путь (без симуляции).
-  if (minBid > power) return null;
+  if (!onBarrel && minBid > power) return null;
   let raiseTo = minBid;
+  if (onBarrel) return minBid;
   while (raiseTo + step <= power - effectiveMargin && raiseTo + step <= maxByMarriage) {
     raiseTo += step;
   }
@@ -282,14 +299,52 @@ export function chooseFinalBid(state: GameState, player: PlayerState): number {
   // Ставка уже выше лимита по руке — не понижаем.
   if (base >= maxByLimit) return base;
 
-  // Прикуп уже получен, поэтому не добавляем talonGain (+12) из estimateHandPower.
-  const power =
-    estimateHandPower(player.hand, state.trumpSuit, state.rules?.aceMarriage) - 12;
-  let raiseTo = base;
-  while (raiseTo + step <= maxByLimit && raiseTo + step <= power - bidMargin) {
-    raiseTo += step;
+  // Синтетические состояния движка (например, в юнит-тестах без раздачи)
+  // не содержат рук соперников — там оставляем старую статическую оценку.
+  const hasOpponentHands = state.players.every(
+    (p) => p.id === player.id || p.hand.length > 0
+  );
+  if (!hasOpponentHands) {
+    const power =
+      estimateHandPower(player.hand, state.trumpSuit, state.rules?.aceMarriage) - 12;
+    let raiseTo = base;
+    while (raiseTo + step <= maxByLimit && raiseTo + step <= power - bidMargin) {
+      raiseTo += step;
+    }
+    return raiseTo;
   }
-  return raiseTo;
+
+  // После прикупа рука уже известна (8 карт). В отличие от старой
+  // статической оценки, Монте-Карло реально разыгрывает раунд и видит,
+  // что второй брак может не разыграться после потери захода.
+  const samples = sampleHands(state, player.id, bidSamples);
+  const candidates: number[] = [];
+  for (let candidate = base + step; candidate <= maxByLimit; candidate += step) {
+    candidates.push(candidate);
+  }
+  if (!candidates.length || !samples.length) return base;
+
+  let lo = 0;
+  let hi = candidates.length - 1;
+  let best = base;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = candidates[mid];
+    const chance = estimateFinalBidMakeChanceWithSamples(
+      state,
+      player,
+      candidate,
+      samples,
+      { policy: heuristicCard, beforeCard: rolloutBeforeCard }
+    );
+    if (chance >= bidConfidence) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
 }
 
 /**
@@ -366,18 +421,86 @@ export function chooseWriteOff(state: GameState, player: PlayerState): boolean {
   return hopeless;
 }
 
-/**
- * Какие две карты снести. Сохраняем козыри и половинки браков,
- * отдаём самые слабые карты.
- */
-export function chooseDiscard(hand: Card[], trumpSuit: Suit | null, count = 2): Card[] {
+/** Оценка оставшейся руки после сноса: карты, браки, длина сильных мастей. */
+function discardHandScore(
+  remaining: Card[],
+  trumpSuit: Suit | null
+): number {
+  let score = 0;
+  for (const card of remaining) score += cardPower(card, trumpSuit);
+
+  for (const suit of marriagesInHand(remaining)) {
+    score += getMarriagePoints(suit) * 0.9;
+  }
+
+  const aces = remaining.filter((c) => c.rank === 'A').length;
+  if (aces === 4) score += 180;
+
+  // Сохраняем длину и верхушки сильных мастей: сносить младшую карту из
+  // длинной масти с тузом/десяткой/браком часто хуже, чем из короткой слабой.
+  for (const suit of SUITS) {
+    const cards = remaining.filter((c) => c.suit === suit);
+    if (!cards.length) continue;
+    const hasTop = cards.some((c) => c.rank === 'A' || c.rank === '10');
+    const hasMarriage =
+      cards.some((c) => c.rank === 'K') && cards.some((c) => c.rank === 'Q');
+    if ((hasTop || hasMarriage) && cards.length > 1) {
+      const anchorWeight = cards.reduce(
+        (max, c) => Math.max(max, cardPower(c, trumpSuit)),
+        0
+      );
+      score += (cards.length - 1) * Math.min(3, anchorWeight * 0.25);
+    } else if (cards.length >= 3) {
+      score += (cards.length - 3) * 0.5;
+    }
+  }
+
+  return score;
+}
+
+/** Какие две карты снести: перебираем пары и сохраняем структуру руки. */
+export function chooseDiscard(
+  hand: Card[],
+  trumpSuit: Suit | null,
+  count = 2
+): Card[] {
+  if (count <= 0) return [];
+  if (count === 1) {
+    let best = [hand[0]];
+    let bestScore = -Infinity;
+    for (let i = 0; i < hand.length; i++) {
+      const remaining = hand.filter((_, index) => index !== i);
+      const score = discardHandScore(remaining, trumpSuit);
+      if (score > bestScore) {
+        bestScore = score;
+        best = [hand[i]];
+      }
+    }
+    return best;
+  }
+  if (count === 2 && hand.length >= 2) {
+    let best: Card[] = [hand[0], hand[1]];
+    let bestScore = -Infinity;
+    for (let i = 0; i < hand.length; i++) {
+      for (let j = i + 1; j < hand.length; j++) {
+        const discarded = new Set([hand[i], hand[j]]);
+        const remaining = hand.filter((c) => !discarded.has(c));
+        const score = discardHandScore(remaining, trumpSuit);
+        if (score > bestScore) {
+          bestScore = score;
+          best = [hand[i], hand[j]];
+        }
+      }
+    }
+    return best;
+  }
+
+  // Запасной путь для нестандартного количества карт.
   const marriages = marriagesInHand(hand);
   const aceCount = hand.filter((c) => c.rank === 'A').length;
-
   const scored = hand.map((card) => {
     const isMarriagePiece =
       marriages.includes(card.suit) && (card.rank === 'K' || card.rank === 'Q');
-    // При включённом тузовом марьяже тузы — заreserved.
     const isAce = card.rank === 'A' && aceCount >= 4;
     const isTen = card.rank === '10';
     const priority =
@@ -388,9 +511,84 @@ export function chooseDiscard(hand: Card[], trumpSuit: Suit | null, count = 2): 
       cardPower(card, trumpSuit);
     return { card, priority };
   });
-
   scored.sort((a, b) => a.priority - b.priority);
   return scored.slice(0, Math.min(count, scored.length)).map((x) => x.card);
+}
+
+/**
+ * Снос бота в реальной партии: сначала отбираем лучшие по эвристике пары,
+ * затем оцениваем их Монте-Карло прокруткой раунда с учётом известной
+ * информации (свои карты, прикуп, пустоты, торговля).
+ */
+export function chooseDiscardForBot(state: GameState, player: PlayerState): Card[] {
+  const hand = player.hand;
+  if (hand.length <= 2) return hand.slice();
+  const totalPairs = (hand.length * (hand.length - 1)) / 2;
+  const keepCandidates = Math.max(
+    1,
+    Math.min(totalPairs, Math.floor(discardCandidates))
+  );
+
+  const heuristic: Array<{ cards: Card[]; score: number }> = [];
+  for (let i = 0; i < hand.length; i++) {
+    for (let j = i + 1; j < hand.length; j++) {
+      const discarded = new Set([hand[i], hand[j]]);
+      const remaining = hand.filter((c) => !discarded.has(c));
+      heuristic.push({
+        cards: [hand[i], hand[j]],
+        score: discardHandScore(remaining, state.trumpSuit ?? null),
+      });
+    }
+  }
+  heuristic.sort((a, b) => b.score - a.score);
+  const candidates = heuristic.slice(0, keepCandidates);
+
+  const samples = sampleHands(state, player.id, discardSamples);
+  if (!samples.length) return candidates[0].cards;
+
+  const opponents = state.players
+    .filter((p) => p.id !== player.id)
+    .map((p) => p.id);
+  let best = candidates[0].cards;
+  let bestValue = -Infinity;
+
+  for (const candidate of candidates) {
+    const discarded = new Set(candidate.cards);
+    const hand8 = hand.filter((c) => !discarded.has(c));
+    let total = 0;
+    for (const sampled of samples) {
+      const opponentHands: Record<string, Card[]> = {};
+      for (const id of opponents) {
+        opponentHands[id] = (sampled[id] ?? []).map((c) => ({ ...c }));
+      }
+      candidate.cards.forEach((card, index) => {
+        const target = opponents[index % opponents.length];
+        if (target) opponentHands[target].push({ ...card });
+      });
+      const points = simulatePostTalonBidderPoints(
+        state,
+        player,
+        state.bid,
+        hand8,
+        opponentHands,
+        heuristicCard,
+        rolloutBeforeCard
+      );
+      const contractBonus =
+        state.bid > 0 && state.bidderId === player.id
+          ? points >= state.bid
+            ? bidBonus
+            : -bidBonus
+          : 0;
+      total += points + contractBonus;
+    }
+    const value = total / samples.length;
+    if (value > bestValue) {
+      bestValue = value;
+      best = candidate.cards;
+    }
+  }
+  return best;
 }
 
 /**

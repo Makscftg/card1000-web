@@ -139,3 +139,95 @@ export function estimateBidMakeChance(
   }
   return made / samples;
 }
+
+/**
+ * Прокрутка раунда после прикупа, когда рука заказчика уже известна
+ * (8 карт после сноса), а руки соперников заданы сэмплом.
+ */
+let postSimCounter = 0;
+
+export function simulatePostTalonBidderPoints(
+  state: GameState,
+  me: PlayerState,
+  bid: number,
+  hand8: Card[],
+  opponentHands: Record<string, Card[]>,
+  policy: CardPolicy,
+  beforeCard: BeforeCardHook
+): number {
+  const base: GameState = {
+    ...state,
+    id: `post_sim_${++postSimCounter}`,
+    phase: 'trick_playing' as any,
+    players: state.players.map((p) =>
+      p.id === me.id
+        ? {
+            ...p,
+            hand: hand8.map((c) => ({ ...c })),
+            tricksWon: 0,
+            marriagePoints: 0,
+            marriageSuit: undefined,
+            aceMarriagePoints: 0,
+            aceMarriageAwarded: false,
+          }
+        : {
+            ...p,
+            hand: (opponentHands[p.id] ?? p.hand).map((c) => ({ ...c })),
+            tricksWon: 0,
+            marriagePoints: 0,
+            marriageSuit: undefined,
+            aceMarriagePoints: 0,
+            aceMarriageAwarded: false,
+          }
+    ),
+    bid,
+    bidderId: me.id,
+    trumpSuit: null,
+    tricks: [],
+    currentTrick: [],
+    talon: [],
+    talonCards: undefined,
+    discard: [],
+    logs: [],
+    currentPlayerIndex: state.players.findIndex((p) => p.id === me.id),
+  };
+
+  let current = base;
+  let guard = 0;
+  while (current.phase === 'trick_playing' && guard++ < 40) {
+    const player = current.players[current.currentPlayerIndex];
+    current = beforeCard(current, player);
+    const acting = current.players[current.currentPlayerIndex] ?? player;
+    const card = policy(current, acting);
+    if (!card) break;
+    current = playCard(current, acting.id, card);
+  }
+  clearReplayEvents(current.id);
+  return simulationPoints([], current.logs, me.id);
+}
+
+/** Доля раундов, где заказ `bid` выполняется известной рукой после прикупа. */
+export function estimateFinalBidMakeChanceWithSamples(
+  state: GameState,
+  me: PlayerState,
+  bid: number,
+  samples: Array<Record<string, Card[]>>,
+  options: { policy: CardPolicy; beforeCard?: BeforeCardHook }
+): number {
+  if (!samples.length) return 0;
+  const beforeCard = options.beforeCard ?? NO_BEFORE_CARD;
+  let made = 0;
+  for (const sampled of samples) {
+    const points = simulatePostTalonBidderPoints(
+      state,
+      me,
+      bid,
+      me.hand,
+      sampled,
+      options.policy,
+      beforeCard
+    );
+    if (points >= bid) made++;
+  }
+  return made / samples.length;
+}

@@ -221,6 +221,47 @@ function testSampleHandsKnownInfo(): void {
     giveSamples.map((s) => s.p2.map(key).join(',')).join(' | ')
   )
 
+  // Закрытый снос: наблюдатель-не заказчик не должен знать, кому ушла карта.
+  const hiddenDiscardSamples = sampleHands(giveState, 'p2', 40, makeRng(54321))
+  const keptInP1 = hiddenDiscardSamples.filter((s) =>
+    s.p1.some((c) => key(c) === key(giveKept))
+  ).length
+  check(
+    'non-bidder does not know hidden discard recipients',
+    keptInP1 > 0 && keptInP1 < hiddenDiscardSamples.length,
+    `keptInP1=${keptInP1}/${hiddenDiscardSamples.length}`
+  )
+
+  // Показанный всем прикуп: карты прикупа не могут обе оказаться у
+  // одного соперника-не заказчика (снос — не больше одной карты ему).
+  const talonState = createGameState('smoke-public-talon', PLAYERS, {
+    showTalonToAll: true,
+  })
+  talonState.phase = GamePhase.TRICK_PLAYING
+  talonState.bidderId = 'p1'
+  talonState.bid = 100
+  talonState.currentPlayerIndex = 0
+  const talonCards = [deck[0], deck[1], deck[2]]
+  talonState.talonCards = talonCards
+  talonState.players[0].hand = deck.slice(3, 11)
+  talonState.players[1].hand = [...talonCards, ...deck.slice(11, 16)]
+  talonState.players[2].hand = deck.slice(16, 24)
+  const talonSamples = sampleHands(talonState, 'p0', 40, makeRng(777))
+  const talonKeys = new Set(talonCards.map(key))
+  check(
+    'visible talon cards are not over-assigned to another opponent',
+    talonSamples.every(
+      (s) => s.p2.filter((c) => talonKeys.has(key(c))).length <= 1
+    ),
+    talonSamples
+      .map((s) => s.p2.filter((c) => talonKeys.has(key(c))).length)
+      .join(',')
+  )
+  check(
+    'sampleHands keeps sizes with visible talon',
+    talonSamples.every((s) => s.p1.length === 8 && s.p2.length === 8)
+  )
+
   // Пустота из завершённой взятки: p1 не пошёл в черви.
   const voidPlayed: Card[] = [card('hearts', '9'), card('clubs', '9'), card('hearts', 'K')]
   const voidPlayedKeys = new Set(voidPlayed.map(key))
@@ -2006,6 +2047,75 @@ function testPreviousRoundLastTrick(): void {
   )
 }
 
+function testDiscardStructure(): void {
+  console.log('strategy: discard keeps long strong suit and marriages')
+  const card = (suit: Card['suit'], rank: Card['rank'], value: number): Card =>
+    ({ suit, rank, value })
+  const hand: Card[] = [
+    card('hearts', 'A', 11),
+    card('hearts', '10', 10),
+    card('hearts', 'K', 4),
+    card('hearts', 'Q', 3),
+    card('hearts', '9', 0),
+    card('diamonds', '9', 0),
+    card('diamonds', 'J', 2),
+    card('clubs', '9', 0),
+    card('clubs', 'J', 2),
+    card('spades', '9', 0),
+  ]
+  const discard = chooseDiscard(hand, null, 2)
+  const keys = discard.map((c) => `${c.rank}-${c.suit}`)
+  check(
+    'discard does not break hearts marriage',
+    !keys.includes('K-hearts') && !keys.includes('Q-hearts'),
+    keys.join(',')
+  )
+  check(
+    'discard does not shorten long strong hearts suit',
+    !keys.some((k) => k.endsWith('-hearts')),
+    keys.join(',')
+  )
+
+  // Финальный заказ с двумя браками не должен завышаться до невыполнимого.
+  const fullDeck: Card[] = (['hearts', 'diamonds', 'clubs', 'spades'] as Card['suit'][])
+    .flatMap((suit) => [
+      card(suit, '9', 0), card(suit, 'J', 2), card(suit, 'Q', 3),
+      card(suit, 'K', 4), card(suit, '10', 10), card(suit, 'A', 11),
+    ])
+  const keyOf = (c: Card) => `${c.rank}-${c.suit}`
+  const p0Hand = [
+    card('hearts', 'K', 4), card('hearts', 'Q', 3),
+    card('diamonds', 'K', 4), card('diamonds', 'Q', 3),
+    card('spades', '9', 0), card('spades', 'J', 2),
+    card('clubs', '9', 0), card('clubs', 'J', 2),
+  ]
+  const p1Hand = [
+    card('hearts', 'A', 11), card('hearts', '10', 10),
+    card('diamonds', 'A', 11), card('diamonds', '10', 10),
+    card('spades', 'A', 11), card('spades', '10', 10),
+    card('clubs', 'A', 11), card('clubs', '10', 10),
+  ]
+  const used = new Set([...p0Hand, ...p1Hand].map(keyOf))
+  const p2Hand = fullDeck.filter((c) => !used.has(keyOf(c))).slice(0, 8)
+  const twoMarriageState = createGameState('smoke-final-two-marriages', PLAYERS, {
+    limitBidToMarriages: true,
+    showTalonToAll: true,
+  })
+  twoMarriageState.phase = GamePhase.DECLARE_FINAL_BID
+  twoMarriageState.bidderId = 'p0'
+  twoMarriageState.bid = 100
+  twoMarriageState.currentPlayerIndex = 0
+  twoMarriageState.players[0].hand = p0Hand
+  twoMarriageState.players[1].hand = p1Hand
+  twoMarriageState.players[2].hand = p2Hand
+  const twoMarriageBid = chooseFinalBid(twoMarriageState, twoMarriageState.players[0])
+  check(
+    'two-marriage final bid is not overestimated statically',
+    twoMarriageBid <= 120,
+    String(twoMarriageBid)
+  )
+}
+
 function main(): void {
   try {
     testPreviousRoundLastTrick()
@@ -2024,6 +2134,7 @@ function main(): void {
     testBotDeclaresTwoMarriages()
     testBidMonteCarloAndStateAwareness()
     testBarrelCannotBeSkipped()
+    testDiscardStructure()
     testSpecialScoreResets()
     testRedealNotificationData()
   } catch (error) {

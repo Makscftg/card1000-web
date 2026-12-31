@@ -91,6 +91,8 @@ interface KnownInfo {
   voids: Map<string, Set<Suit>>;
   /** Мягкий намёк из торговли текущего раунда. */
   bidHints: Map<string, 'bid' | 'pass'>;
+  /** Показанные всем карты прикупа, которые ещё не сыграны и не в моей руке. */
+  talonKnown: Card[];
 }
 
 /** Сколько попыток раздачи делать, чтобы удовлетворить пустоты. */
@@ -116,6 +118,7 @@ function collectKnownInfo(
   const voids = new Map<string, Set<Suit>>();
   const bids = new Map<string, number>();
   const passed = new Set<string>();
+  const talonKnown: Card[] = [];
 
   const opponentIds = new Set(
     state.players.filter((p) => p.id !== viewerId).map((p) => p.id)
@@ -139,6 +142,8 @@ function collectKnownInfo(
   for (let i = start; i < state.logs.length; i++) {
     const entry = state.logs[i];
     if (entry.action === 'GIVE_CARDS') {
+      // Снос закрытый: карты и адресаты известны только тому, кто сносил.
+      if (entry.playerId !== viewerId) continue;
       const data = entry.data as { cards?: Card[]; targetPlayerIds?: string[] };
       const cards = data?.cards ?? [];
       const targets = data?.targetPlayerIds ?? [];
@@ -174,7 +179,24 @@ function collectKnownInfo(
     if (!bidHints.has(id)) bidHints.set(id, 'pass');
   }
 
-  return { fixed, voids, bidHints };
+  // Если прикуп открыт всем, не-заказчик помнит три карты прикупа, но не
+  // знает, какие из них заказчик оставил, а какие сбросил соперникам.
+  const showTalonToAll = state.rules?.showTalonToAll !== false;
+  if (
+    showTalonToAll &&
+    state.bidderId &&
+    state.bidderId !== viewerId
+  ) {
+    const shown =
+      state.phase === 'talon_open'
+        ? state.talon
+        : state.talonCards;
+    for (const card of shown ?? []) {
+      if (unseenKeys.has(cardKey(card))) talonKnown.push({ ...card });
+    }
+  }
+
+  return { fixed, voids, bidHints, talonKnown };
 }
 
 // Грубая сила карты для торговой эвристики (без козыря).
@@ -235,11 +257,13 @@ function dealHands(
   fixed: Map<string, Card[]>,
   voids: Map<string, Set<Suit>>,
   rng: () => number,
-  respectVoids: boolean
+  respectVoids: boolean,
+  talonKnown: Card[] = []
 ): Record<string, Card[]> | null {
   const opponents = state.players.filter((p) => p.id !== viewerId);
   const hands: Record<string, Card[]> = {};
   const need: Record<string, number> = {};
+  const preassigned = new Set<string>();
 
   for (const player of opponents) {
     const known = fixed.get(player.id) ?? [];
@@ -247,7 +271,57 @@ function dealHands(
     need[player.id] = Math.max(0, player.hand.length - known.length);
   }
 
-  const remaining = shuffle(pool, rng);
+  // Карты показанного прикупа не могут оказаться у произвольного игрока:
+  // заказчик мог оставить их у себя либо сбросить кому-то из соперников.
+  // Для наблюдателя-не заказчика фиксируем их за заказчиком, но разрешаем
+  // до одной карты прикупа уйти другому сопернику (снос — по одной карте).
+  const bidderId = state.bidderId;
+  const bidder = bidderId ? opponents.find((p) => p.id === bidderId) : undefined;
+  if (bidderId && bidderId !== viewerId && bidder) {
+    const poolKeys = new Set(pool.map(cardKey));
+    const knownTalon = shuffle(
+      talonKnown.filter((c) => poolKeys.has(cardKey(c))),
+      rng
+    );
+    if (knownTalon.length) {
+      const otherOpponents = opponents.filter((p) => p.id !== bidderId);
+      let remainingTalon = knownTalon;
+      // Другому сопернику может достаться максимум одна карта сноса.
+      for (const other of otherOpponents) {
+        if (!remainingTalon.length || need[other.id] <= 0) continue;
+        if (rng() < 0.35) {
+          const voidSet = respectVoids ? voids.get(other.id) : undefined;
+          const index = remainingTalon.findIndex(
+            (c) => !voidSet?.has(c.suit)
+          );
+          if (index === -1) continue;
+          const [card] = remainingTalon.splice(index, 1);
+          hands[other.id].push({ ...card });
+          need[other.id]--;
+          preassigned.add(cardKey(card));
+        }
+      }
+      for (const card of remainingTalon) {
+        if (need[bidder.id] > 0) {
+          hands[bidder.id].push({ ...card });
+          need[bidder.id]--;
+          preassigned.add(cardKey(card));
+        } else {
+          // Нет места у заказчика — кладём свободному сопернику.
+          const other = otherOpponents.find((p) => need[p.id] > 0);
+          if (!other) return null;
+          hands[other.id].push({ ...card });
+          need[other.id]--;
+          preassigned.add(cardKey(card));
+        }
+      }
+    }
+  }
+
+  const remaining = shuffle(
+    pool.filter((c) => !preassigned.has(cardKey(c))),
+    rng
+  );
   const consumed = new Array<boolean>(remaining.length).fill(false);
 
   // Сначала заполняем самых «ограниченных» игроков (много пустот / большая рука).
@@ -279,9 +353,10 @@ function dealRandomHands(
   viewerId: string,
   pool: Card[],
   fixed: Map<string, Card[]>,
-  rng: () => number
+  rng: () => number,
+  talonKnown: Card[] = []
 ): Record<string, Card[]> {
-  const hands = dealHands(state, viewerId, pool, fixed, new Map(), rng, false);
+  const hands = dealHands(state, viewerId, pool, fixed, new Map(), rng, false, talonKnown);
   if (hands) return hands;
 
   // Совсем несовместимое состояние — старая семантика без фиксации.
@@ -307,7 +382,8 @@ function dealRandomHands(
  *
  * Использует известную информацию текущего раунда, не выходя за пределы
  * «того, что наблюдатель мог видеть»:
- *  - карты, отданные заказчиком конкретным соперникам (GIVE_CARDS);
+ *  - свой снос (GIVE_CARDS), если наблюдатель — заказчик;
+ *  - показанный всем прикуп (showTalonToAll) с неопределённым местоположением;
  *  - пустоты, показанные в завершённых и текущей взятках;
  *  - мягкое предпочтение из торговли (BID/PASS), никогда не ломающее сэмпл.
  */
@@ -335,11 +411,11 @@ export function sampleHands(
     for (let attempt = 0; attempt < attempts; attempt++) {
       let hands: Record<string, Card[]> | null = null;
       for (let retry = 0; retry < VOID_DEAL_ATTEMPTS && !hands; retry++) {
-        hands = dealHands(state, viewerId, pool, info.fixed, info.voids, rng, true);
+        hands = dealHands(state, viewerId, pool, info.fixed, info.voids, rng, true, info.talonKnown);
       }
       // Ограничения несовместимы — ослабляем пустоты, сохраняя сбросы.
       if (!hands) {
-        hands = dealRandomHands(state, viewerId, pool, info.fixed, rng);
+        hands = dealRandomHands(state, viewerId, pool, info.fixed, rng, info.talonKnown);
       }
 
       const penalty = biddingPenalty(hands, info.bidHints);
@@ -350,7 +426,7 @@ export function sampleHands(
       if (penalty === 0) break;
     }
 
-    samples.push(best ?? dealRandomHands(state, viewerId, pool, info.fixed, rng));
+    samples.push(best ?? dealRandomHands(state, viewerId, pool, info.fixed, rng, info.talonKnown));
   }
   return samples;
 }
