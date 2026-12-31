@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import SetupPage from './pages/SetupPage'
 import GameTable from './pages/GameTable'
-import GameTableClassic from './pages/GameTableClassic'
 import GameTableSketch from './pages/GameTableSketch'
 import ErrorBoundary from './components/ErrorBoundary'
 import modernTableCss from './table.css?inline'
-import classicTableCss from './table-classic.css?inline'
 import sketchTableCss from './table-sketch.css?inline'
 import {
   readTableDesign,
@@ -115,8 +113,7 @@ function GameScreen({
     onExit()
   }
 
-  const TableComponent =
-    design === 'classic' ? GameTableClassic : design === 'sketch' ? GameTableSketch : GameTable
+  const TableComponent = design === 'sketch' ? GameTableSketch : GameTable
   return (
     <>
       <TableComponent
@@ -363,11 +360,9 @@ function App() {
       data-design={design}
       dangerouslySetInnerHTML={{
         __html:
-          design === 'classic'
-            ? classicTableCss
-            : design === 'sketch'
-              ? `${modernTableCss}\n${sketchTableCss}`
-              : modernTableCss,
+          design === 'sketch'
+            ? `${modernTableCss}\n${sketchTableCss}`
+            : modernTableCss,
       }}
     />
   )

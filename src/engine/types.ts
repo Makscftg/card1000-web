@@ -36,6 +36,13 @@ export interface Trick {
   marriagePoints?: number;        // Bonus points from that marriage
 }
 
+/** Последняя взятка завершившегося раунда (для просмотра после нового деала). */
+export interface RoundLastTrick {
+  trick: Trick;
+  roundNumber: number;
+  trickNumber: number;
+}
+
 // What a player did during the current bidding round
 export interface BidRoundAction {
   playerId: string;
@@ -209,6 +216,8 @@ export interface GameState {
   trumpSuit: Suit | null;
   trumpDeclarerId?: string | null; // Player who made the marriage suit trump
   tricks: Trick[];         // All played tricks
+  /** Последняя взятка предыдущего раунда; сохраняется после сброса раунда. */
+  previousRoundLastTrick?: RoundLastTrick | null;
   currentTrick: CardInTrick[]; // Current trick (up to 3 cards)
   talon: Card[];           // Talon (3 cards)
   talonPoints?: number;    // Очки прикупа (для правила пересдачи при <5)

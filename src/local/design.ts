@@ -1,5 +1,5 @@
-/** Оформление игрового стола: компактный «Эскиз» (по умолчанию), новый или классический. */
-export type TableDesign = 'modern' | 'classic' | 'sketch'
+/** Оформление игрового стола: компактный «Эскиз» (по умолчанию) или новый. */
+export type TableDesign = 'modern' | 'sketch'
 
 export const DESIGN_STORAGE_KEY = 'card1000:design'
 
@@ -14,15 +14,10 @@ export const DESIGN_OPTIONS: { value: TableDesign; label: string; hint: string }
     label: 'Новый',
     hint: 'Современный стол: крупные карты, фиксированный док действий, читаемые карточки игроков',
   },
-  {
-    value: 'classic',
-    label: 'Классический',
-    hint: 'Прежнее оформление стола — как было до мобильной доработки',
-  },
 ]
 
 export function isTableDesign(value: unknown): value is TableDesign {
-  return value === 'modern' || value === 'classic' || value === 'sketch'
+  return value === 'modern' || value === 'sketch'
 }
 
 /** Читает выбранное оформление; по умолчанию — компактный «Эскиз». */

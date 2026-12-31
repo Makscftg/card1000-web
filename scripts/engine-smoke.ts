@@ -34,6 +34,7 @@ import {
 import { runBotTurn } from '../src/local/botTurn'
 import { buildGameNotice } from '../src/local/redealNotifications'
 import { normalizeRules } from '../src/types/gameRules'
+import { getLatestTrick } from '../src/local/lastTrick'
 
 const PLAYERS = [
   { id: 'p0', nickname: 'Player 0' },
@@ -1928,8 +1929,86 @@ function testSpecialScoreResets(): void {
   )
 }
 
+function testPreviousRoundLastTrick(): void {
+  console.log('last trick: saved after round change and shown in next round')
+  const card = (rank: Card['rank'], suit: Card['suit'], value: number): Card => ({ rank, suit, value })
+  const lastTrick: Trick = {
+    cards: [
+      { card: card('A', 'spades', 11), playerId: 'p1' },
+      { card: card('10', 'spades', 10), playerId: 'p2' },
+      { card: card('9', 'spades', 0), playerId: 'p0' },
+    ],
+    winnerId: 'p1',
+    points: 21,
+    marriageBonusOwnerId: 'p1',
+    marriagePoints: 40,
+  }
+  const state = createGameState('smoke-prev-trick', PLAYERS, {})
+  state.phase = GamePhase.TRICK_PLAYING
+  state.bidderId = 'p0'
+  state.bid = 100
+  state.tricks = [
+    ...Array.from({ length: 6 }, () => ({ cards: [], winnerId: 'p0', points: 20 })),
+    { cards: [], winnerId: 'p1', points: 20 },
+    lastTrick,
+  ]
+
+  const next = scoreRound(state)
+  check(
+    'last trick of finished round is stored after new deal',
+    next.roundNumber === 2 &&
+      next.tricks.length === 0 &&
+      next.previousRoundLastTrick?.roundNumber === 1 &&
+      next.previousRoundLastTrick?.trickNumber === 8 &&
+      next.previousRoundLastTrick?.trick.points === 21 &&
+      next.previousRoundLastTrick?.trick.cards[0].card.rank === 'A',
+    JSON.stringify(next.previousRoundLastTrick)
+  )
+
+  const latest = getLatestTrick(next)
+  check(
+    'latest trick falls back to previous round when current has none',
+    latest?.isPreviousRound === true &&
+      latest.roundNumber === 1 &&
+      latest.trickNumber === 8 &&
+      latest.trick.winnerId === 'p1',
+    JSON.stringify(latest)
+  )
+  const withCurrent: GameState = {
+    ...next,
+    tricks: [{ cards: [], winnerId: 'p0', points: 5 }],
+  }
+  const latestWithCurrent = getLatestTrick(withCurrent)
+  check(
+    'first trick of new round replaces previous round last trick as latest',
+    latestWithCurrent?.isPreviousRound === false &&
+      latestWithCurrent.roundNumber === 2 &&
+      latestWithCurrent.trickNumber === 1,
+    JSON.stringify(latestWithCurrent)
+  )
+
+  // Роспись без взяток не должна затирать последнюю взятку прошлого раунда.
+  const writeOffState = createGameState('smoke-prev-trick-writeoff', PLAYERS, {})
+  writeOffState.phase = GamePhase.DECLARE_FINAL_BID
+  writeOffState.bidderId = 'p0'
+  writeOffState.bid = 100
+  writeOffState.previousRoundLastTrick = {
+    roundNumber: 1,
+    trickNumber: 8,
+    trick: lastTrick,
+  }
+  const afterWriteOff = writeOff(writeOffState, 'p0')
+  check(
+    'write-off keeps the last played trick from earlier round',
+    afterWriteOff.previousRoundLastTrick?.roundNumber === 1 &&
+      afterWriteOff.previousRoundLastTrick?.trick.points === 21,
+    JSON.stringify(afterWriteOff.previousRoundLastTrick)
+  )
+}
+
 function main(): void {
   try {
+    testPreviousRoundLastTrick()
     testDeal()
     testAllPassForcesDealer()
     testSimulationPointsLastTrick()

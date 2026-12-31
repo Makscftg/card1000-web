@@ -129,6 +129,7 @@ export function createGameState(
     bidActions: [],
     trumpSuit: null,
     tricks: [],
+    previousRoundLastTrick: null,
     currentTrick: [],
     talon: [],
     discard: [],
@@ -1380,6 +1381,18 @@ function applySpecialScoreResets(state: GameState): void {
  * Проверка конца игры и переход к следующему раунду (общая для подсчёта и росписи).
  */
 function advanceToNextRound(newState: GameState): GameState {
+  // Запоминаем последнюю взятку уходящего раунда: после сброса состояния
+  // её всё ещё можно будет посмотреть в следующем раунде. Если раунд
+  // закончился росписью (взяток не было), оставляем предыдущее значение.
+  if (newState.tricks.length > 0) {
+    const lastTrick = newState.tricks[newState.tricks.length - 1];
+    newState.previousRoundLastTrick = {
+      roundNumber: newState.roundNumber,
+      trickNumber: newState.tricks.length,
+      trick: { ...lastTrick, cards: [...lastTrick.cards] },
+    };
+  }
+
   // Золотой кон: завершаем цикл после последней раздачи. Если за весь
   // цикл никто из заказчиков не выполнил заказ, по настройке создателя
   // либо обнуляем счёт и продолжаем обычную игру, либо начинаем

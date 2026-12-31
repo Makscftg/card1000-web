@@ -3,7 +3,7 @@ import type { Dispatch, SetStateAction } from 'react'
 import GameRulesForm from '../components/GameRulesForm'
 import { normalizeRules, type GameRules } from '../types/gameRules'
 import { getValidCards } from '../engine/trick'
-import type { Card, CardInTrick, GameState, PlayerState } from '../engine/types'
+import type { Card, GameState, PlayerState } from '../engine/types'
 import type { LocalGameActions, RoundMark, ScoreHistoryEntry } from '../local/types'
 import { isBotId } from '../local/botTurn'
 import {
@@ -17,6 +17,8 @@ import {
   type RedealNotificationMode,
 } from '../local/redealNotifications'
 import { DESIGN_OPTIONS, isTableDesign, type TableDesign } from '../local/design'
+import LastTrickView from '../components/LastTrickView'
+import { getLatestTrick, type LastTrickViewData } from '../local/lastTrick'
 
 interface GameTableProps {
   gameState: GameState
@@ -93,7 +95,7 @@ export default function GameTableSketch({
   design = 'modern',
   onDesignChange,
 }: GameTableProps) {
-  const [drawer, setDrawer] = useState<'score' | 'rules' | null>(null)
+  const [drawer, setDrawer] = useState<'score' | 'rules' | 'trick' | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [uiScale, setUiScale] = useState(1)
   const compactLayout = true
@@ -246,9 +248,17 @@ export default function GameTableSketch({
   const [finalBidAmount, setFinalBidAmount] = useState<number>(0)
 
   const [showTrickEndDelay, setShowTrickEndDelay] = useState<boolean>(false)
-  const [lastCompletedTrick, setLastCompletedTrick] = useState<CardInTrick[]>([])
-  const previousTricksLengthRef = useRef<number>(0)
+  const [lastTrickSnapshot, setLastTrickSnapshot] = useState<LastTrickViewData | null>(null)
   const trickEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Последняя взятка определяется по состоянию каждый рендер, а ключ
+  // (раунд + номер взятки + признак прошлого раунда) меняется только при
+  // появлении новой завершённой взятки — в том числе восьмой, после которой
+  // движок сразу начинает следующий раунд.
+  const latestTrickView = getLatestTrick(gameState)
+  const latestTrickKey = latestTrickView
+    ? `${latestTrickView.roundNumber}-${latestTrickView.trickNumber}-${latestTrickView.isPreviousRound ? 'prev' : 'cur'}`
+    : null
+  const shownTrickKeyRef = useRef<string | null>(latestTrickKey)
 
   const calculateMaxPossibleBid = (hand: Card[], trumpSuit: string | null): number => {
     let marriagePoints = 0
@@ -317,10 +327,6 @@ export default function GameTableSketch({
     })
   }, [gameState?.roundNumber, gameState?.players, gameState?.status, setScoreHistory])
 
-  useEffect(() => {
-    previousTricksLengthRef.current = gameState.tricks.length
-  }, [gameState?.roundNumber])
-
   const handlePlaceBid = (amount: number) => actions.placeBid(amount)
 
   const handlePassBid = () => actions.passBid()
@@ -388,20 +394,37 @@ export default function GameTableSketch({
   }
 
   useEffect(() => {
-    const currentTricksLength = gameState.tricks.length
-    if (currentTricksLength > previousTricksLengthRef.current && currentTricksLength > 0) {
-      const lastTrick = gameState.tricks[currentTricksLength - 1]
-      setLastCompletedTrick(lastTrick.cards || [])
-      setShowTrickEndDelay(true)
-      previousTricksLengthRef.current = currentTricksLength
-      if (trickEndTimerRef.current) clearTimeout(trickEndTimerRef.current)
-      trickEndTimerRef.current = setTimeout(() => {
-        setShowTrickEndDelay(false)
-        setLastCompletedTrick([])
-        trickEndTimerRef.current = null
-      }, 2000)
+    if (!latestTrickView) {
+      shownTrickKeyRef.current = null
+      return
     }
-  }, [gameState?.tricks.length])
+    if (shownTrickKeyRef.current === latestTrickKey) return
+    shownTrickKeyRef.current = latestTrickKey
+    setLastTrickSnapshot({
+      ...latestTrickView,
+      trick: {
+        ...latestTrickView.trick,
+        cards: [...latestTrickView.trick.cards],
+      },
+    })
+    setShowTrickEndDelay(true)
+    if (trickEndTimerRef.current) clearTimeout(trickEndTimerRef.current)
+    trickEndTimerRef.current = setTimeout(() => {
+      setShowTrickEndDelay(false)
+      setLastTrickSnapshot(null)
+      trickEndTimerRef.current = null
+    }, 2000)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestTrickKey])
+
+  const dismissLastTrick = () => {
+    if (trickEndTimerRef.current) {
+      clearTimeout(trickEndTimerRef.current)
+      trickEndTimerRef.current = null
+    }
+    setShowTrickEndDelay(false)
+    setLastTrickSnapshot(null)
+  }
 
   useEffect(() => () => {
     if (trickEndTimerRef.current) clearTimeout(trickEndTimerRef.current)
@@ -530,11 +553,16 @@ export default function GameTableSketch({
     }
   }
 
-  const showLastTrick = showTrickEndDelay && lastCompletedTrick.length > 0 && gameState.currentTrick.length === 0
-  const shownTrick = showLastTrick ? lastCompletedTrick : gameState.currentTrick
-  const lastTrickWinnerId = showLastTrick
-    ? gameState.tricks[gameState.tricks.length - 1]?.winnerId
+  const showLastTrick = showTrickEndDelay && !!lastTrickSnapshot && gameState.currentTrick.length === 0
+  const shownTrick = showLastTrick && lastTrickSnapshot
+    ? lastTrickSnapshot.trick.cards
+    : gameState.currentTrick
+  const lastTrickWinnerId = showLastTrick && lastTrickSnapshot
+    ? lastTrickSnapshot.trick.winnerId
     : null
+  const shownTrickNumber = showLastTrick && lastTrickSnapshot
+    ? lastTrickSnapshot.trickNumber
+    : gameState.tricks.length + 1
 
   // Какие карты разрешены в текущей взятке: масть хода, при её отсутствии —
   // козырь. Движок проверяет это же правило, поэтому невалидные карты
@@ -757,6 +785,57 @@ export default function GameTableSketch({
     </div>
   )
 
+  const trickZonesView = () => {
+    const trickSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'me') => {
+      if (!player) return null
+      const played = shownTrick.find((x: any) => x.playerId === player.id)
+      const winning = !!lastTrickWinnerId && lastTrickWinnerId === player.id
+      const label = played
+        ? shownTrick.findIndex((x: any) => x.playerId === player.id) === 0 ? 'заход' : 'карта в взятке'
+        : 'ждёт карту'
+      return (
+        <div className={`tt-slot tt-slot-${pos} ${winning ? 'is-winning' : ''} ${player.id === meId ? 'is-you' : ''}`}>
+          <div className="tt-slot-who">
+            <span className={`tt-slot-avatar ${avatarClass(player)}`}>{initials(player)}</span>
+            <span>{player.nickname}</span>
+          </div>
+          <div className={`tt-slot-card ${played ? 'has-card' : ''}`}>
+            {played ? cardView(played.card) : <span>{label}</span>}
+          </div>
+          <div className="tt-slot-tag">{winning ? 'забирает' : played ? label : ''}</div>
+        </div>
+      )
+    }
+    const shownPoints = shownTrick.reduce((sum: number, x: any) => sum + (x.card?.value || 0), 0)
+    const trickWinner = gameState.players.find(p => p.id === lastTrickWinnerId)
+    const leadLine = showLastTrick
+      ? `Забирает ${trickWinner?.nickname || '—'}`
+      : `Ход: ${isCurrentPlayer ? 'Вы' : currentTurn?.nickname || '—'}`
+    const trickTitle = showLastTrick && lastTrickSnapshot
+      ? `Взятка ${lastTrickSnapshot.trickNumber} из 8${lastTrickSnapshot.isPreviousRound ? ` · раунд ${lastTrickSnapshot.roundNumber}` : ''}`
+      : `Взятка ${shownTrickNumber} из 8`
+    return (
+      <>
+        {compactLayout && (
+          <div className="tt-trick-head">
+            <div className="tt-trick-head-top">
+              <span className="tt-trick-title">{trickTitle}</span>
+              <span className="tt-trick-points">{shownPoints} очков</span>
+            </div>
+            <div className="tt-trick-lead">{leadLine}</div>
+          </div>
+        )}
+        {trickSlot(leftOpponent, 'left')}
+        {trickSlot(rightOpponent, 'right')}
+        {trickSlot(currentPlayer, 'me')}
+        {thirdOpponent && <div className="tt-slot tt-slot-extra">
+          <div className="tt-slot-who"><span className="tt-slot-avatar tt-avatar-b">{initials(thirdOpponent)}</span><span>{thirdOpponent.nickname}</span></div>
+          <div className="tt-slot-card"><span>четвёртый игрок</span></div>
+        </div>}
+      </>
+    )
+  }
+
   const zonesView = () => {
     if (gameState.phase === 'bidding') {
       const bidSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'me') => {
@@ -845,53 +924,7 @@ export default function GameTableSketch({
     }
 
     if (gameState.phase === 'trick_playing' || gameState.phase === 'round_finished') {
-      const trickSlot = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'me') => {
-        if (!player) return null
-        const played = shownTrick.find((x: any) => x.playerId === player.id)
-        const winning = !!lastTrickWinnerId && lastTrickWinnerId === player.id
-        const label = played
-          ? shownTrick.findIndex((x: any) => x.playerId === player.id) === 0 ? 'заход' : 'карта в взятке'
-          : 'ждёт карту'
-        return (
-          <div className={`tt-slot tt-slot-${pos} ${winning ? 'is-winning' : ''} ${player.id === meId ? 'is-you' : ''}`}>
-            <div className="tt-slot-who">
-              <span className={`tt-slot-avatar ${avatarClass(player)}`}>{initials(player)}</span>
-              <span>{player.nickname}</span>
-            </div>
-            <div className={`tt-slot-card ${played ? 'has-card' : ''}`}>
-              {played ? cardView(played.card) : <span>{label}</span>}
-            </div>
-            <div className="tt-slot-tag">{winning ? 'забирает' : played ? label : ''}</div>
-          </div>
-        )
-      }
-      const shownPoints = shownTrick.reduce((sum: number, x: any) => sum + (x.card?.value || 0), 0)
-      const trickWinner = gameState.players.find(p => p.id === lastTrickWinnerId)
-      const leadLine = showLastTrick
-        ? `Забирает ${trickWinner?.nickname || '—'}`
-        : `Ход: ${isCurrentPlayer ? 'Вы' : currentTurn?.nickname || '—'}`
-      return (
-        <>
-          {compactLayout && (
-            <div className="tt-trick-head">
-              <div className="tt-trick-head-top">
-                <span className="tt-trick-title">
-                  {showLastTrick ? `Взятка ${gameState.tricks.length} из 8` : `Взятка ${gameState.tricks.length + 1} из 8`}
-                </span>
-                <span className="tt-trick-points">{shownPoints} очков</span>
-              </div>
-              <div className="tt-trick-lead">{leadLine}</div>
-            </div>
-          )}
-          {trickSlot(leftOpponent, 'left')}
-          {trickSlot(rightOpponent, 'right')}
-          {trickSlot(currentPlayer, 'me')}
-          {thirdOpponent && <div className="tt-slot tt-slot-extra">
-            <div className="tt-slot-who"><span className="tt-slot-avatar tt-avatar-b">{initials(thirdOpponent)}</span><span>{thirdOpponent.nickname}</span></div>
-            <div className="tt-slot-card"><span>четвёртый игрок</span></div>
-          </div>}
-        </>
-      )
+      return trickZonesView()
     }
 
     if (gameState.phase === 'talon_open') {
@@ -1107,7 +1140,7 @@ export default function GameTableSketch({
           <>
             <div className="tt-panel">
               <div className="tt-summary-top">
-                <span>{showLastTrick ? 'Последняя взятка' : `Взятка ${gameState.tricks.length + 1} из 8`}</span>
+                <span>{showLastTrick ? 'Последняя взятка' : `Взятка ${shownTrickNumber} из 8`}</span>
                 <span className="tt-summary-points">{trickPoints} очков</span>
               </div>
               <div className="tt-summary-lead">
@@ -1136,7 +1169,7 @@ export default function GameTableSketch({
                 {showLastTrick && (
                   <button
                     className="tt-action tt-action-gold"
-                    onClick={() => { setShowTrickEndDelay(false); setLastCompletedTrick([]) }}
+                    onClick={dismissLastTrick}
                   >
                     Далее
                   </button>
@@ -1378,6 +1411,7 @@ export default function GameTableSketch({
               </div>
             </div>
             <div className="tts-actions">
+              <button type="button" className="tts-btn" onClick={() => { setMenuOpen(false); setDrawer('trick') }}>Взятка</button>
               <button type="button" className="tts-btn" onClick={() => { setMenuOpen(false); setDrawer('score') }}>Счёт</button>
               <button type="button" className="tts-btn" onClick={() => { setMenuOpen(false); setDrawer('rules') }}>Правила</button>
               <button
@@ -1421,6 +1455,12 @@ export default function GameTableSketch({
                   type="button"
                   role="menuitem"
                   className="tts-menu-item"
+                  onClick={() => { setMenuOpen(false); setDrawer('trick') }}
+                >Последняя взятка</button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="tts-menu-item"
                   onClick={() => { setMenuOpen(false); setDrawer('rules') }}
                 >Правила и оформление стола</button>
                 <button
@@ -1459,7 +1499,9 @@ export default function GameTableSketch({
 
           <section className="tts-felt" data-phase={gameState.phase}>
             <div className="tt-watermark">1000</div>
-            <div className="tt-zones" data-phase={gameState.phase}>{zonesView()}</div>
+            <div className="tt-zones" data-phase={gameState.phase} data-showing-last-trick={showLastTrick ? '1' : '0'}>
+              {showLastTrick ? trickZonesView() : zonesView()}
+            </div>
           </section>
 
           <div className="tts-self">
@@ -1563,12 +1605,13 @@ export default function GameTableSketch({
             <div className="tt-drawer-head">
               <div>
                 <div className="tt-eyebrow">стол · партия</div>
-                <h3>{drawer === 'score' ? 'Счёт и история' : 'Правила партии'}</h3>
+                <h3>{drawer === 'score' ? 'Счёт и история' : drawer === 'trick' ? 'Последняя взятка' : 'Правила партии'}</h3>
               </div>
               <button className="tt-icon-x" onClick={() => setDrawer(null)} aria-label="Закрыть">×</button>
             </div>
             <div className="tt-drawer-tabs">
               <button className={`tt-drawer-tab ${drawer === 'score' ? 'is-active' : ''}`} onClick={() => setDrawer('score')}>Счёт</button>
+              <button className={`tt-drawer-tab ${drawer === 'trick' ? 'is-active' : ''}`} onClick={() => setDrawer('trick')}>Взятка</button>
               <button className={`tt-drawer-tab ${drawer === 'rules' ? 'is-active' : ''}`} onClick={() => setDrawer('rules')}>Правила</button>
             </div>
             {drawer === 'score' ? (
@@ -1576,6 +1619,24 @@ export default function GameTableSketch({
                 <p className="tt-drawer-lead">Текущий счёт и последние раунды. На широком экране эта панель видна постоянно.</p>
                 {standingsView()}
                 <div className="tt-drawer-rounds">{roundsView()}</div>
+              </>
+            ) : drawer === 'trick' ? (
+              <>
+                <p className="tt-drawer-lead">
+                  Последняя завершённая взятка. Её можно посмотреть в любой момент раунда — даже когда уже идёт следующий раунд.
+                </p>
+                {latestTrickView ? (
+                  <LastTrickView
+                    trick={latestTrickView.trick}
+                    players={gameState.players}
+                    meId={meId}
+                    roundNumber={latestTrickView.roundNumber}
+                    trickNumber={latestTrickView.trickNumber}
+                    isPreviousRound={latestTrickView.isPreviousRound}
+                  />
+                ) : (
+                  <div className="tt-empty">Взяток ещё не было</div>
+                )}
               </>
             ) : (
               <>
@@ -1599,7 +1660,7 @@ export default function GameTableSketch({
                     ))}
                   </select>
                   <p className="tt-redeal-pref-hint">
-                    «Компактный» — масштабируемый стол по эскизам для телефона (по умолчанию), «Новый» — современный стол, «Классический» — прежнее оформление.
+                    «Компактный» — масштабируемый стол по эскизам для телефона (по умолчанию), «Новый» — современный стол.
                     Выбор сохраняется и применяется сразу.
                   </p>
                 </div>

@@ -1951,6 +1951,149 @@
   padding: 0 4px;
 }
 
+/* ---------------- последняя взятка ---------------- */
+
+.tt-lasttrick {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(216, 180, 106, 0.18);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.tt-lasttrick.is-previous {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.015);
+}
+
+.tt-lasttrick-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tt-lasttrick-title {
+  color: var(--tt-text);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.tt-lasttrick-sub {
+  color: var(--tt-muted);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.tt-lasttrick-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--tt-muted);
+  font-size: 10px;
+}
+
+.tt-lasttrick-result b {
+  color: var(--tt-text);
+  font-weight: 650;
+}
+
+.tt-lasttrick-points {
+  color: var(--tt-gold-2);
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tt-lasttrick-marriage {
+  margin-top: 4px;
+  color: var(--tt-gold-2);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.tt-lasttrick-cards {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tt-lasttrick-item {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.tt-lasttrick-who {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tt-muted);
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.tt-lasttrick-item.is-winner .tt-lasttrick-who {
+  color: var(--tt-gold-2);
+}
+
+.tt-lasttrick-card {
+  width: 54px;
+  height: 78px;
+  border-radius: 7px;
+}
+
+.tt-lasttrick-card .tt-corner {
+  left: 4px;
+  top: 3px;
+}
+
+.tt-lasttrick-card .tt-corner-b {
+  left: auto;
+  top: auto;
+  right: 4px;
+  bottom: 3px;
+}
+
+.tt-lasttrick-card .tt-corner b {
+  font-size: 12px;
+}
+
+.tt-lasttrick-card .tt-corner i {
+  font-size: 9px;
+  margin-top: 1px;
+}
+
+.tt-lasttrick-card .tt-big-suit {
+  font-size: 24px;
+}
+
+.tt-lasttrick-item.is-winner .tt-lasttrick-card {
+  box-shadow: 0 0 0 2px var(--tt-gold), 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.tt-lasttrick-tag {
+  min-height: 11px;
+  color: var(--tt-muted-2);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.tt-lasttrick-item.is-winner .tt-lasttrick-tag {
+  color: var(--tt-gold-2);
+}
+
 /* ---------------- уведомления о пересдаче ---------------- */
 
 .tt-redeal-pref {
