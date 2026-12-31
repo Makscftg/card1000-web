@@ -32,6 +32,8 @@ import {
   setBidOptions,
 } from '../src/engine/strategy'
 import { runBotTurn } from '../src/local/botTurn'
+import { buildGameNotice } from '../src/local/redealNotifications'
+import { normalizeRules } from '../src/types/gameRules'
 
 const PLAYERS = [
   { id: 'p0', nickname: 'Player 0' },
@@ -1136,6 +1138,26 @@ function testChooseWriteOff(): void {
     'bot in declare_final_bid writes off on weak hand',
     botFinalNext.logs.some((entry) => entry.action === 'WRITE_OFF') &&
       !botFinalNext.logs.some((entry) => entry.action === 'DECLARE_FINAL_BID')
+  )
+  const writeOffNotice = buildGameNotice(
+    botFinalNext.logs.find((entry) => entry.action === 'WRITE_OFF')!,
+    botFinalNext.players,
+    'wo-notice',
+    botFinalNext.rules
+  )
+  check(
+    'write-off log builds a notice for all players',
+    !!writeOffNotice &&
+      writeOffNotice.kind === 'writeOff' &&
+      writeOffNotice.requesterName === botPlayers[0].nickname &&
+      writeOffNotice.bid === 100,
+    JSON.stringify(writeOffNotice)
+  )
+  check(
+    'showTalonToAll defaults to true for old and new rules',
+    normalizeRules({}).showTalonToAll === true &&
+      normalizeRules({ showTalonToAll: false }).showTalonToAll === false,
+    JSON.stringify(normalizeRules({ showTalonToAll: false }))
   )
 }
 

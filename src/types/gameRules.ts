@@ -10,6 +10,8 @@ export interface GameRules {
   winScore: 1000 | 1005
   limitBidToMarriages: boolean
   dealerOpensAt100: boolean
+  /** Показывать карты прикупа всем игрокам (открыто на столе). */
+  showTalonToAll: boolean
 
   // Роспись
   writeOffEnabled: boolean
@@ -65,6 +67,7 @@ export const DEFAULT_GAME_RULES: GameRules = {
   winScore: 1000,
   limitBidToMarriages: true,
   dealerOpensAt100: true,
+  showTalonToAll: true,
 
   writeOffEnabled: true,
   writeOffOpponentsGet: 'halfBid',

@@ -46,6 +46,7 @@ export const DEFAULT_RULES: RuleSet = {
   winScore: 1000,
   limitBidToMarriages: true,
   dealerOpensAt100: true,
+  showTalonToAll: true,
 
   writeOffEnabled: true,
   writeOffOpponentsGet: 'halfBid',

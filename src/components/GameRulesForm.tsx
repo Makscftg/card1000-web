@@ -19,6 +19,7 @@ const GROUPS: Group[] = [
       { kind: 'select', key: 'winScore', label: 'Победа', options: [{ value: 1000, label: '1000 очков' }, { value: 1005, label: 'больше 1000 (1005)' }] },
       { kind: 'bool', key: 'limitBidToMarriages', label: 'Предел торгов: 120 + марьяжи на руках', hint: 'Базовое правило' },
       { kind: 'bool', key: 'dealerOpensAt100', label: 'Раздающий сразу заказывает 100' },
+      { kind: 'bool', key: 'showTalonToAll', label: 'Показывать прикуп всем игрокам', hint: 'По умолчанию включено: карты прикупа открыты на столе. Можно отключить — тогда прикуп показывается рубашками.' },
     ],
   },
   {

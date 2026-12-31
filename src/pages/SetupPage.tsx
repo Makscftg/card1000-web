@@ -387,7 +387,7 @@ export default function SetupPage({
           <div className="mt-5 border-t border-[#d8b46a]/10 pt-4">
             <label className="block">
               <span className="mb-1.5 block text-sm font-semibold text-[#e7efe9]">
-                Уведомления о пересдаче
+                Уведомления о пересдаче и росписи
               </span>
               <select
                 value={redealNotifications}
@@ -404,7 +404,7 @@ export default function SetupPage({
                 ))}
               </select>
               <span className="mt-1 block text-[11px] text-[#7f9789]">
-                Кто попросил пересдачу, почему и какие карты к этому привели. Выбор сохраняется за вами; боты уведомлений не получают.
+                Кто попросил пересдачу и почему, какие карты к этому привели, а также кто расписался и на каких условиях. Выбор сохраняется за вами; боты уведомлений не получают.
               </span>
             </label>
           </div>

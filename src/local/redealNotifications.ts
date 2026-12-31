@@ -1,6 +1,6 @@
 import type { Card, GameLogEntry, PlayerState, RedealLogData, RedealReason } from '../engine/types'
 
-/** Как показывать уведомления о пересдаче конкретному игроку. */
+/** Как показывать уведомления о пересдаче и росписи конкретному игроку. */
 export type RedealNotificationMode = 'off' | 'auto' | 'manual'
 
 /** Хранилище выбора каждого игрока (по id игрока). */
@@ -12,7 +12,7 @@ export const REDEAL_NOTIFICATION_OPTIONS: {
   value: RedealNotificationMode
   label: string
 }[] = [
-  { value: 'off', label: 'Не показывать (как раньше)' },
+  { value: 'off', label: 'Не показывать' },
   { value: 'auto', label: 'Показывать и скрывать через 2 секунды' },
   { value: 'manual', label: 'Показывать до нажатия «Закрыть»' },
 ]
@@ -39,7 +39,7 @@ function readAll(): Record<string, RedealNotificationMode> {
   }
 }
 
-/** Настройка уведомлений для конкретного игрока; по умолчанию — как раньше (выкл). */
+/** Настройка уведомлений для конкретного игрока; по умолчанию — выкл. */
 export function readRedealNotificationMode(playerId: string): RedealNotificationMode {
   return readAll()[playerId] ?? DEFAULT_REDEAL_NOTIFICATION_MODE
 }
@@ -63,9 +63,12 @@ export function writeRedealNotificationMode(
   }
 }
 
-/** Готовая к показу информация об одной пересдаче. */
+export type GameNoticeKind = 'redeal' | 'writeOff'
+
+/** Готовая к показу информация об одной пересдаче или росписи. */
 export interface RedealNotice {
   id: string
+  kind: GameNoticeKind
   automatic: boolean
   requesterName: string
   reason: string
@@ -73,7 +76,17 @@ export interface RedealNotice {
   cardsKind: 'hand' | 'talon'
   handPoints?: number
   talonPoints?: number
+  /** Данные росписи (если kind === 'writeOff'). */
+  bid?: number
+  share?: number
+  penalty?: number
+  writeOffCount?: number
+  writeOffLimit?: number
+  goldenKon?: boolean
+  multiplier?: number
 }
+
+export type GameNotice = RedealNotice
 
 const REDEAL_ACTIONS = new Set([
   'AUTOMATIC_REDEAL',
@@ -85,8 +98,20 @@ export function isRedealLogEntry(entry: GameLogEntry): boolean {
   return REDEAL_ACTIONS.has(entry.action)
 }
 
+export function isWriteOffLogEntry(entry: GameLogEntry): boolean {
+  return entry.action === 'WRITE_OFF'
+}
+
+export function isNoticeLogEntry(entry: GameLogEntry): boolean {
+  return isRedealLogEntry(entry) || isWriteOffLogEntry(entry)
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
+}
+
+function numberFrom(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
 
 function cardsFrom(value: unknown): Card[] {
@@ -167,13 +192,12 @@ export function buildRedealNotice(
   // В старых сохранениях карт в логе нет — тогда просто не показываем их,
   // чтобы не подсунуть игроку уже новую руку вместо причины пересдачи.
   const cards = cardsFrom(data.cards)
-  const handPoints =
-    typeof data.handPoints === 'number' ? data.handPoints : undefined
-  const talonPoints =
-    typeof data.talonPoints === 'number' ? data.talonPoints : undefined
+  const handPoints = numberFrom(data.handPoints)
+  const talonPoints = numberFrom(data.talonPoints)
 
   return {
     id,
+    kind: 'redeal',
     automatic,
     requesterName,
     reason: reasonText(reason, handPoints, talonPoints),
@@ -182,4 +206,72 @@ export function buildRedealNotice(
     handPoints,
     talonPoints,
   }
+}
+
+/**
+ * Превращает запись лога о росписи в уведомление для игрока.
+ * Показывает, кто расписался, заказ, долю соперников и штраф (если был).
+ */
+export function buildWriteOffNotice(
+  entry: GameLogEntry,
+  players: PlayerState[],
+  id: string,
+  rules?: { writeOffLimit?: number } | null
+): RedealNotice | null {
+  if (!isWriteOffLogEntry(entry)) return null
+
+  const raw = isRecord(entry.data) ? entry.data : {}
+  const requesterId =
+    (typeof raw.requesterId === 'string' && raw.requesterId) ||
+    (typeof entry.playerId === 'string' && entry.playerId) ||
+    ''
+  const requester = players.find((player) => player.id === requesterId)
+  const requesterName = requester?.nickname || 'Игрок'
+
+  const bid = numberFrom(raw.bid)
+  const share = numberFrom(raw.share)
+  const penalty = numberFrom(raw.penalty)
+  const writeOffCount = numberFrom(raw.count)
+  const goldenKon = raw.goldenKon === true
+  const multiplier = numberFrom(raw.multiplier) ?? (goldenKon ? 2 : 1)
+  const limit = numberFrom(rules?.writeOffLimit)
+  const writeOffLimit = limit !== undefined && limit > 0 ? limit : undefined
+
+  const details: string[] = []
+  if (bid !== undefined) details.push(`заказ ${bid}`)
+  if (share !== undefined) details.push(`соперникам по ${share}`)
+  if (penalty !== undefined && penalty > 0) details.push(`штраф −${penalty}`)
+  if (goldenKon) details.push(`золотой кон ×${multiplier}`)
+  const reason = details.length > 0
+    ? details.join(', ')
+    : 'игрок отказался от игры'
+
+  return {
+    id,
+    kind: 'writeOff',
+    automatic: false,
+    requesterName,
+    reason,
+    cards: [],
+    cardsKind: 'hand',
+    bid,
+    share,
+    penalty,
+    writeOffCount,
+    writeOffLimit,
+    goldenKon,
+    multiplier,
+  }
+}
+
+/** Строит уведомление для любой записи лога, о которой стоит сообщать. */
+export function buildGameNotice(
+  entry: GameLogEntry,
+  players: PlayerState[],
+  id: string,
+  rules?: { writeOffLimit?: number } | null
+): RedealNotice | null {
+  if (isRedealLogEntry(entry)) return buildRedealNotice(entry, players, id)
+  if (isWriteOffLogEntry(entry)) return buildWriteOffNotice(entry, players, id, rules)
+  return null
 }

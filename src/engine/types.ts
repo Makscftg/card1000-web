@@ -110,6 +110,8 @@ export interface RuleSet {
   limitBidToMarriages: boolean;
   // Раздающий неявно заказывает 100
   dealerOpensAt100: boolean;
+  // Показывать прикуп всем игрокам (открытыми картами)
+  showTalonToAll: boolean;
 
   // Роспись
   writeOffEnabled: boolean;

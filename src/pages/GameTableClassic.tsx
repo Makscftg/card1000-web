@@ -9,8 +9,8 @@ import { isBotId } from '../local/botTurn'
 import {
   REDEAL_AUTO_HIDE_MS,
   REDEAL_NOTIFICATION_OPTIONS,
-  buildRedealNotice,
-  isRedealLogEntry,
+  buildGameNotice,
+  isNoticeLogEntry,
   readRedealNotificationMode,
   writeRedealNotificationMode,
   type RedealNotice,
@@ -132,12 +132,13 @@ export default function GameTable({
 
     const created: RedealNotice[] = []
     fresh.forEach((entry, index) => {
-      if (!isRedealLogEntry(entry)) return
+      if (!isNoticeLogEntry(entry)) return
       redealNoticeSeqRef.current += 1
-      const notice = buildRedealNotice(
+      const notice = buildGameNotice(
         entry,
         gameState.players,
-        `${startIndex + index}-${entry.timestamp}-${redealNoticeSeqRef.current}`
+        `${startIndex + index}-${entry.timestamp}-${redealNoticeSeqRef.current}`,
+        gameState.rules
       )
       if (notice) created.push(notice)
     })
@@ -148,6 +149,7 @@ export default function GameTable({
     gameState.logs.length,
     gameState.updatedAt,
     gameState.players,
+    gameState.rules?.writeOffLimit,
     meId,
     redealNotifyMode,
   ])
@@ -786,23 +788,37 @@ export default function GameTable({
     }
 
     if (gameState.phase === 'talon_open') {
-      const talonBack = (pos: 'left' | 'right' | 'me', index: number) => (
-        <div
-          key={pos}
-          className={`tt-slot tt-slot-${pos} tt-slot-talon`}
-          data-talon-slot={index}
-          title={`Прикуп: ${gameState.talon.length} карты`}
-        >
-          <div className="tt-slot-card tt-slot-back">
-            <div className="tt-card-back">1000</div>
+      const showTalon = gameState.rules?.showTalonToAll !== false
+      const talonSlot = (pos: 'left' | 'right' | 'me', index: number) => {
+        const card = gameState.talon[index - 1]
+        const faceUp = showTalon && !!card
+        return (
+          <div
+            key={pos}
+            className={`tt-slot tt-slot-${pos} tt-slot-talon`}
+            data-talon-slot={index}
+            data-talon-face={faceUp ? 'up' : 'down'}
+            title={faceUp
+              ? `Прикуп: ${card.rank} ${suitSym(card.suit)}`
+              : `Прикуп: ${gameState.talon.length} карты`}
+          >
+            {faceUp ? (
+              <div className="tt-slot-card has-card">
+                {cardView(card)}
+              </div>
+            ) : (
+              <div className="tt-slot-card tt-slot-back">
+                <div className="tt-card-back">1000</div>
+              </div>
+            )}
           </div>
-        </div>
-      )
+        )
+      }
       return (
         <>
-          {talonBack('left', 1)}
-          {talonBack('right', 2)}
-          {talonBack('me', 3)}
+          {talonSlot('left', 1)}
+          {talonSlot('right', 2)}
+          {talonSlot('me', 3)}
         </>
       )
     }
@@ -1048,9 +1064,16 @@ export default function GameTable({
       {!isBotId(meId) && redealNotifyMode !== 'off' && redealNotices.length > 0 && (
         <div className="tt-redeal-toasts" role="status" aria-live="polite">
           {redealNotices.map(notice => (
-            <div className="tt-redeal-toast" key={notice.id} data-redeal-notice={notice.id}>
+            <div
+              className="tt-redeal-toast"
+              key={notice.id}
+              data-redeal-notice={notice.id}
+              data-notice-kind={notice.kind}
+            >
               <div className="tt-redeal-head">
-                <div className="tt-redeal-title">Пересдача</div>
+                <div className="tt-redeal-title">
+                  {notice.kind === 'writeOff' ? 'Роспись' : 'Пересдача'}
+                </div>
                 <button
                   type="button"
                   className="tt-redeal-close"
@@ -1061,24 +1084,60 @@ export default function GameTable({
                   ×
                 </button>
               </div>
-              <div className="tt-redeal-line">
-                <b>{notice.automatic ? 'Игрок' : 'Попросил'}:</b> {notice.requesterName}
-              </div>
-              <div className="tt-redeal-line">
-                <b>Причина:</b> {notice.reason}
-              </div>
-              {notice.cards.length > 0 && (
+              {notice.kind === 'writeOff' ? (
                 <>
-                  <div className="tt-redeal-cards-label">
-                    {notice.cardsKind === 'talon' ? 'Прикуп' : 'Рука игрока'}
+                  <div className="tt-redeal-line">
+                    <b>Расписался:</b> {notice.requesterName}
                   </div>
-                  <div className="tt-redeal-cards">
-                    {notice.cards.map((card, index) => (
-                      <div className="tt-redeal-card-wrap" key={`${card.suit}-${card.rank}-${index}`}>
-                        {cardView(card, 'tt-redeal-card')}
+                  {notice.bid !== undefined && (
+                    <div className="tt-redeal-line">
+                      <b>Заказ:</b> {notice.bid}
+                    </div>
+                  )}
+                  {notice.share !== undefined && (
+                    <div className="tt-redeal-line">
+                      <b>Соперникам:</b> по {notice.share}
+                    </div>
+                  )}
+                  {notice.penalty !== undefined && notice.penalty > 0 && (
+                    <div className="tt-redeal-line">
+                      <b>Штраф:</b> −{notice.penalty}
+                    </div>
+                  )}
+                  {notice.goldenKon && (
+                    <div className="tt-redeal-line">
+                      <b>Золотой кон:</b> ×{notice.multiplier ?? 2}
+                    </div>
+                  )}
+                  {notice.writeOffCount !== undefined && (
+                    <div className="tt-redeal-line">
+                      <b>Росписи:</b> {notice.writeOffCount}
+                      {notice.writeOffLimit ? ` из ${notice.writeOffLimit}` : ''}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="tt-redeal-line">
+                    <b>{notice.automatic ? 'Игрок' : 'Попросил'}:</b> {notice.requesterName}
+                  </div>
+                  <div className="tt-redeal-line">
+                    <b>Причина:</b> {notice.reason}
+                  </div>
+                  {notice.cards.length > 0 && (
+                    <>
+                      <div className="tt-redeal-cards-label">
+                        {notice.cardsKind === 'talon' ? 'Прикуп' : 'Рука игрока'}
                       </div>
-                    ))}
-                  </div>
+                      <div className="tt-redeal-cards">
+                        {notice.cards.map((card, index) => (
+                          <div className="tt-redeal-card-wrap" key={`${card.suit}-${card.rank}-${index}`}>
+                            {cardView(card, 'tt-redeal-card')}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -1303,7 +1362,7 @@ export default function GameTable({
                 </div>
                 <div className="tt-redeal-pref">
                   <label className="tt-redeal-pref-label" htmlFor="tt-redeal-notify-mode">
-                    Уведомления о пересдаче
+                    Уведомления о пересдаче и росписи
                   </label>
                   <select
                     id="tt-redeal-notify-mode"
@@ -1325,7 +1384,7 @@ export default function GameTable({
                     ))}
                   </select>
                   <p className="tt-redeal-pref-hint">
-                    Показывает, кто попросил пересдачу, почему и какие карты к этому привели.
+                    Показывает, кто попросил пересдачу и почему, а также кто расписался и на каких условиях.
                     Настройка только для вас: боты уведомлений не получают.
                   </p>
                 </div>
