@@ -557,24 +557,20 @@ export default function GameTableSketch({
   )
 
   // Очки игрока за текущий раунд (до округлений и множителей, как их считает
-  // scoreRound): взятки + заработанный марьяж (обычный и тузовый).
+  // scoreRound): взятки + все разыгранные марьяжи (обычные и тузовый).
+  // Заявленный, но ещё не разыгранный марьяж не учитывается: его могут
+  // не сыграть, и в конце раунда движок его сбросит без начисления.
   const getRoundPoints = (player: PlayerState): number => {
     let trickPoints = 0
-    let marriageRealized = 0
-    let hasMarriageBonus = false
+    let marriagePoints = 0
     for (const trick of gameState.tricks) {
       if (trick.winnerId === player.id) trickPoints += trick.points || 0
       if (trick.marriageBonusOwnerId === player.id) {
-        hasMarriageBonus = true
-        marriageRealized = trick.marriagePoints || 0
+        marriagePoints += trick.marriagePoints || 0
       }
     }
-    // Пока марьяж не разыгран, в player.marriagePoints лежит заявленный бонус;
-    // после подсчёта раунда движок его обнуляет, и берём значение из взятки.
-    const pendingMarriage = player.marriagePoints ?? 0
-    const marriage = hasMarriageBonus ? Math.max(pendingMarriage, marriageRealized) : 0
     const aceMarriage = player.aceMarriagePoints ?? 0
-    return trickPoints + marriage + aceMarriage
+    return trickPoints + marriagePoints + aceMarriage
   }
 
   const seatPanel = (player: PlayerState | null | undefined, pos: 'left' | 'right' | 'self' | 'extra') => {

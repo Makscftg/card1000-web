@@ -334,12 +334,16 @@ export default function GameTable({
     setQueuedMarriage(prev => prev === suit ? null : suit)
   }
 
+  // Очки игрока за текущий раунд: взятки + все разыгранные марьяжи и тузовый
+  // марьяж. Заявленный, но ещё не разыгранный марьяж не учитывается.
   const calculateTrickPoints = (playerId: string): number => {
     let total = 0
     for (const trick of gameState.tricks) {
       if (trick.winnerId === playerId) total += trick.points || 0
       if (trick.marriageBonusOwnerId === playerId) total += trick.marriagePoints || 0
     }
+    const player = gameState.players.find(p => p.id === playerId)
+    total += player?.aceMarriagePoints ?? 0
     return total
   }
 
@@ -550,7 +554,7 @@ export default function GameTable({
           </div>
           <div className="tt-seat-stats">
             <span className="tt-stat">взятки {player.tricksWon}</span>
-            <span className="tt-stat">очки взяток {calculateTrickPoints(player.id)}</span>
+            <span className="tt-stat">очки за раунд {calculateTrickPoints(player.id)}</span>
             <span className="tt-stat tt-stat-bolts">болты {player.bolts ?? 0}</span>
             <span className="tt-stat tt-stat-writeoffs">
               росписи {player.writeOffs ?? 0}{(gameState.rules?.writeOffLimit ?? 0) > 0 ? `/${gameState.rules.writeOffLimit}` : ''}
