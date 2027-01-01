@@ -112,6 +112,7 @@ export function createGameState(
     penalties: 0,
     marriagePoints: 0,
     writeOffs: 0,
+    goldenKonWriteOffs: 0,
     aceMarriageAwarded: false,
     aceMarriagePoints: 0
   }));
@@ -167,6 +168,9 @@ function startGoldenKonCycle(state: GameState): void {
   state.goldenKonRound = 1;
   state.goldenKonSuccess = false;
   state.goldenKonCycles = (state.goldenKonCycles ?? 0) + 1;
+  for (const player of state.players) {
+    player.goldenKonWriteOffs = 0;
+  }
 
   addLog(state, {
     playerId: undefined,
@@ -207,6 +211,7 @@ function resetScoresAfterGoldenKon(state: GameState, reason: string): void {
     player.score = 0;
     player.bolts = 0;
     player.writeOffs = 0;
+    player.goldenKonWriteOffs = 0;
     player.penalties = 0;
     player.isOnBarrel = false;
     player.barrelAttempts = 0;
@@ -1103,8 +1108,9 @@ export function scoreRound(gameState: GameState): GameState {
     }
 
     // Болты: розыгрыш без единого очка со взяток. Счётчик накопительный —
-    // набранные в следующих раундах очки его НЕ обнуляют. Сбрасывается
-    // только штрафом (третий болт → −120). На бочке третий болт — скатывание.
+    // набранные в следующих раундах очки его НЕ обнуляют. Штраф списывает
+    // ровно три болта: остаток сохраняется (4 болта на золотом кону →
+    // штраф за 3 и 1 болт остаётся). На бочке третий болт — скатывание.
     // Во время золотого кона один болт считается за два.
     const boltRule = newState.rules.boltAfter3Zeros ?? 'any';
     const rawPoints = playerRawPoints.get(player.id) ?? 0;
@@ -1119,7 +1125,7 @@ export function scoreRound(gameState: GameState): GameState {
       });
       if (player.bolts >= 3) {
         boltTriggered.add(player.id);
-        player.bolts = 0;
+        player.bolts -= 3;
       }
     }
   }
@@ -1137,7 +1143,7 @@ export function scoreRound(gameState: GameState): GameState {
     addLog(newState, {
       playerId: player.id,
       action: 'THREE_BOLTS',
-      data: { penalty, goldenKon: newState.goldenKon },
+      data: { penalty, goldenKon: newState.goldenKon, bolts: player.bolts },
       description: `${player.nickname} has 3 bolts: ${-penalty} points`
     });
   }
@@ -1500,12 +1506,20 @@ export function writeOff(gameState: GameState, playerId: string): GameState {
   // Во время золотого кона одна роспись идёт в счёт как две.
   const writeOffIncrement = newState.goldenKon ? 2 : 1;
 
+  // На золотом кону расписаться можно только один раз за цикл.
+  if (newState.goldenKon && (bidder.goldenKonWriteOffs ?? 0) >= 1) {
+    throw new Error('Write-off already used during this golden kon');
+  }
+
   // Лимит росписей — на всю партию. Если прибавка на золотом кону
   // выводит за лимит, расписаться уже нельзя.
   if (limit > 0 && used + writeOffIncrement > limit) {
     throw new Error('Write-off limit reached for this game');
   }
   bidder.writeOffs = used + writeOffIncrement;
+  if (newState.goldenKon) {
+    bidder.goldenKonWriteOffs = (bidder.goldenKonWriteOffs ?? 0) + 1;
+  }
   const writeOffCount = bidder.writeOffs;
 
   // Штраф за лимитную (третью) роспись. Счётчик НЕ обнуляется:

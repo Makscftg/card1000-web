@@ -1899,6 +1899,128 @@ function testBidMonteCarloAndStateAwareness(): void {
   )
 }
 
+function testGoldenKonBoltsAndWriteOffs(): void {
+  console.log('golden kon: bolt remainder and single write-off per cycle')
+
+  const baseRules: Partial<GameState['rules']> = {
+    barrelEnabled: false,
+    boltAfter3Zeros: 'any',
+    boltPenalty: 120,
+    goldenKonEnabled: true,
+    goldenKonRounds: 3,
+    goldenKonMultiplier: 2,
+    goldenKonResolution: 'normal',
+    writeOffEnabled: true,
+    writeOffLimit: 5,
+    writeOffThirdPenalty: 120,
+  }
+  const makeGoldenState = (id: string): GameState => {
+    const state = createGameState(id, PLAYERS, baseRules)
+    state.goldenKon = true
+    state.goldenKonRound = 1
+    state.goldenKonCycles = 1
+    state.goldenKonSuccess = true
+    state.phase = GamePhase.TRICK_PLAYING
+    state.bidderId = 'p0'
+    state.bid = 100
+    return state
+  }
+  const playZeroRound = (state: GameState): GameState => {
+    state.phase = GamePhase.TRICK_PLAYING
+    state.status = 'waiting'
+    state.bidderId = 'p0'
+    state.bid = 100
+    state.tricks = [{ cards: [], winnerId: 'p0', points: 100 }]
+    return scoreRound(state)
+  }
+
+  // Первый ноль на золотом кону — сразу 2 болта, без штрафа.
+  const firstBoltRound = playZeroRound(makeGoldenState('smoke-golden-bolts-1'))
+  check(
+    'golden kon: first zero gives 2 bolts',
+    firstBoltRound.players[1].bolts === 2 && firstBoltRound.players[2].bolts === 2,
+    firstBoltRound.players.map((p) => p.bolts).join(',')
+  )
+  check(
+    'golden kon: 2 bolts do not trigger penalty yet',
+    firstBoltRound.players[1].score === 0 && firstBoltRound.players[2].score === 0,
+    firstBoltRound.players.map((p) => p.score).join(',')
+  )
+
+  // Второй ноль подряд — 4 болта: штраф за 3 (×2 = −240), 1 болт остаётся.
+  const secondBoltRound = playZeroRound(firstBoltRound)
+  check(
+    'golden kon: second zero in a row leaves 1 bolt after paying for 3',
+    secondBoltRound.players[1].bolts === 1 && secondBoltRound.players[2].bolts === 1,
+    secondBoltRound.players.map((p) => p.bolts).join(',')
+  )
+  check(
+    'golden kon: third-bolt penalty is doubled and remainder kept',
+    secondBoltRound.players[1].score === -240 && secondBoltRound.players[2].score === -240,
+    secondBoltRound.players.map((p) => p.score).join(',')
+  )
+
+  // В обычных раундах 2 + 1 = 3 болта по-прежнему обнуляют счётчик.
+  const normalState = createGameState('smoke-normal-bolts', PLAYERS, baseRules)
+  normalState.goldenKon = false
+  normalState.goldenKonEnabled = false
+  normalState.players[1].bolts = 2
+  normalState.players[2].bolts = 2
+  const normalResult = playZeroRound(normalState)
+  check(
+    'normal round: third bolt subtracts exactly 3 and leaves 0',
+    normalResult.players[1].bolts === 0 && normalResult.players[2].bolts === 0,
+    normalResult.players.map((p) => p.bolts).join(',')
+  )
+  check(
+    'normal round: third-bolt penalty is not doubled',
+    normalResult.players[1].score === -120 && normalResult.players[2].score === -120,
+    normalResult.players.map((p) => p.score).join(',')
+  )
+
+  // Роспись на золотом кону: только одна за цикл, даже при лимите 5.
+  const writeOffState = makeGoldenState('smoke-golden-writeoff-once')
+  writeOffState.phase = GamePhase.DECLARE_FINAL_BID
+  writeOffState.bid = 100
+  const afterFirstWriteOff = writeOff(writeOffState, 'p0')
+  const goldenBidder = afterFirstWriteOff.players[0]
+  check(
+    'golden kon: first write-off is allowed and counts as two',
+    goldenBidder.writeOffs === 2 && goldenBidder.goldenKonWriteOffs === 1,
+    `${goldenBidder.writeOffs}/${goldenBidder.goldenKonWriteOffs}`
+  )
+
+  afterFirstWriteOff.status = 'waiting'
+  afterFirstWriteOff.phase = GamePhase.DECLARE_FINAL_BID
+  afterFirstWriteOff.bidderId = 'p0'
+  afterFirstWriteOff.bid = 100
+  let secondWriteOffBlocked = false
+  try {
+    writeOff(afterFirstWriteOff, 'p0')
+  } catch {
+    secondWriteOffBlocked = true
+  }
+  check(
+    'golden kon: second write-off in the same cycle is blocked',
+    secondWriteOffBlocked
+  )
+
+  const weakHand: Card[] = (['hearts', 'diamonds', 'clubs', 'spades'] as Card['suit'][])
+    .flatMap((suit) => [
+      { suit, rank: '9' as const, value: 0 },
+      { suit, rank: 'J' as const, value: 2 },
+    ])
+  const botWriteOffState = makeGoldenState('smoke-golden-bot-writeoff-once')
+  botWriteOffState.phase = GamePhase.DECLARE_FINAL_BID
+  botWriteOffState.bid = 100
+  botWriteOffState.players[0].hand = weakHand
+  botWriteOffState.players[0].goldenKonWriteOffs = 1
+  check(
+    'golden kon bot: second write-off is not chosen',
+    chooseWriteOff(botWriteOffState, botWriteOffState.players[0]) === false
+  )
+}
+
 function testSpecialScoreResets(): void {
   console.log('special scores: 555 / -555 reset in scoring and write-off')
   const rules: Partial<GameState['rules']> = {
@@ -2135,6 +2257,7 @@ function main(): void {
     testBidMonteCarloAndStateAwareness()
     testBarrelCannotBeSkipped()
     testDiscardStructure()
+    testGoldenKonBoltsAndWriteOffs()
     testSpecialScoreResets()
     testRedealNotificationData()
   } catch (error) {

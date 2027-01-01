@@ -125,11 +125,13 @@ function deriveGoldenKon(logs: D1Log[]): {
   goldenKonRound: number
   goldenKonSuccess: boolean
   goldenKonCycles: number
+  goldenKonWriteOffs: Record<string, number>
 } {
   let goldenKon = false
   let goldenKonRound = 0
   let goldenKonSuccess = false
   let goldenKonCycles = 0
+  let goldenKonWriteOffs: Record<string, number> = {}
   for (const log of logs) {
     const data = isRecord(log.data) ? log.data : {}
     if (log.action === 'GOLDEN_KON') {
@@ -137,18 +139,36 @@ function deriveGoldenKon(logs: D1Log[]): {
       const round = safeNumber(data.round, 1)
       goldenKonRound = round
       goldenKonCycles = Math.max(goldenKonCycles, safeNumber(data.cycle, 0))
-      if (round === 1) goldenKonSuccess = false
+      if (round === 1) {
+        goldenKonSuccess = false
+        goldenKonWriteOffs = {}
+      }
     } else if (log.action === 'GOLDEN_KON_SUCCESS') {
       goldenKonSuccess = true
     } else if (log.action === 'GOLDEN_KON_FINISHED') {
       if (data.reason === 'success') goldenKonSuccess = true
       goldenKon = false
       goldenKonRound = 0
+      goldenKonWriteOffs = {}
     } else if (log.action === 'GOLDEN_KON_RESET') {
       goldenKonSuccess = false
+      goldenKonWriteOffs = {}
+    } else if (
+      log.action === 'WRITE_OFF' &&
+      data.goldenKon === true &&
+      typeof log.playerId === 'string' &&
+      log.playerId
+    ) {
+      goldenKonWriteOffs[log.playerId] = (goldenKonWriteOffs[log.playerId] ?? 0) + 1
     }
   }
-  return { goldenKon, goldenKonRound, goldenKonSuccess, goldenKonCycles }
+  return {
+    goldenKon,
+    goldenKonRound,
+    goldenKonSuccess,
+    goldenKonCycles,
+    goldenKonWriteOffs,
+  }
 }
 
 function deriveDealerIndex(logs: D1Log[], playerIds: string[]): number {
@@ -219,6 +239,9 @@ function reconstructFromHistory(
   }
 
   const goldenKon = deriveGoldenKon(logs)
+  for (const player of state.players) {
+    player.goldenKonWriteOffs = goldenKon.goldenKonWriteOffs[player.id] ?? 0
+  }
   const roundNumber = Math.max(
     1,
     safeNumber(game.roundCount, 1),

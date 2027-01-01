@@ -352,7 +352,8 @@ export function chooseFinalBid(state: GameState, player: PlayerState): number {
  *
  * Доступность повторяет движок: роспись включена правилом, игрок — заказчик,
  * фаза GIVE_CARDS или DECLARE_FINAL_BID, лимит росписей не превышен
- * (на золотом кону одна роспись идёт в счёт как две).
+ * (на золотом кону одна роспись идёт в счёт как две и доступна только один
+ * раз за цикл).
  *
  * Сила руки оценивается без прикупа: в GIVE_CARDS из 10 карт сначала
  * убираются две карты предполагаемого сноса chooseDiscard, в
@@ -374,6 +375,7 @@ export function chooseWriteOff(state: GameState, player: PlayerState): boolean {
   const used = player.writeOffs ?? 0;
   const increment = state.goldenKon ? 2 : 1;
   if (limit > 0 && used + increment > limit) return false;
+  if (state.goldenKon && (player.goldenKonWriteOffs ?? 0) >= 1) return false;
 
   const hand = player.hand ?? [];
   let hand8 = hand;

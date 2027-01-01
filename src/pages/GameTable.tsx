@@ -604,8 +604,9 @@ export default function GameTable({
   const writeOffsUsed = currentPlayer?.writeOffs ?? 0
   const writeOffIncrement = gameState.goldenKon ? 2 : 1
   const writeOffLimitReached = writeOffLimit > 0 && writeOffsUsed + writeOffIncrement > writeOffLimit
+  const goldenKonWriteOffUsed = gameState.goldenKon && (currentPlayer?.goldenKonWriteOffs ?? 0) >= 1
   const canWriteOff = gameState.rules?.writeOffEnabled !== false &&
-    gameState.bidderId === meId && !writeOffLimitReached
+    gameState.bidderId === meId && !writeOffLimitReached && !goldenKonWriteOffUsed
 
   // Правила меняются только на экране настроек — за столом они только для чтения.
   const canEditRules = false
@@ -1160,11 +1161,13 @@ export default function GameTable({
                 {canWriteOff && (
                   <button className="tt-action tt-action-rose" data-writeoff="1" onClick={handleWriteOff}>Расписаться</button>
                 )}
-                {gameState.bidderId === meId && writeOffLimit > 0 && (
-                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached ? 'limit' : 'ok'}>
+                {gameState.bidderId === meId && (writeOffLimit > 0 || goldenKonWriteOffUsed) && (
+                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached || goldenKonWriteOffUsed ? 'limit' : 'ok'}>
                     {writeOffLimitReached
                       ? 'Лимит росписей исчерпан'
-                      : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
+                      : goldenKonWriteOffUsed
+                        ? 'На золотом кону роспись уже использована'
+                        : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
                   </span>
                 )}
                 {gameState.rules?.redealTalonUnder5 === true &&
@@ -1209,11 +1212,13 @@ export default function GameTable({
                 {canWriteOff && (
                   <button className="tt-action tt-action-rose" data-writeoff="1" onClick={handleWriteOff}>Расписаться</button>
                 )}
-                {gameState.bidderId === meId && writeOffLimit > 0 && (
-                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached ? 'limit' : 'ok'}>
+                {gameState.bidderId === meId && (writeOffLimit > 0 || goldenKonWriteOffUsed) && (
+                  <span className="tt-hint" data-writeoff-state={writeOffLimitReached || goldenKonWriteOffUsed ? 'limit' : 'ok'}>
                     {writeOffLimitReached
                       ? 'Лимит росписей исчерпан'
-                      : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
+                      : goldenKonWriteOffUsed
+                        ? 'На золотом кону роспись уже использована'
+                        : `Росписи: ${writeOffsUsed}/${writeOffLimit}${gameState.goldenKon ? ' · на золотом кону роспись = 2' : ''}`}
                   </span>
                 )}
               </div>

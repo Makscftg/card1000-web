@@ -66,6 +66,7 @@ export interface PlayerState {
   marriagePoints: number;  // Bonus points from declared marriages
   marriageSuit?: Suit;    // Suit of the declared marriage (to check if K/Q played)
   writeOffs?: number;     // How many times the player wrote off (роспись)
+  goldenKonWriteOffs?: number; // Росписи в текущем цикле золотого кона (доступна одна)
   aceMarriageAwarded?: boolean; // Ace marriage bonus already given this round
   aceMarriagePoints?: number;   // Бонус тузового марьяжа в очках текущей раздачи
 }
