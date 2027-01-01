@@ -32,6 +32,7 @@ interface GameTableProps {
   initialLogCount?: number
   design?: TableDesign
   onDesignChange?: (design: TableDesign) => void
+  onOpenRecovery?: () => void
 }
 
 const MARRIAGE_POINTS = {
@@ -94,6 +95,7 @@ export default function GameTableSketch({
   initialLogCount = 0,
   design = 'modern',
   onDesignChange,
+  onOpenRecovery,
 }: GameTableProps) {
   const [drawer, setDrawer] = useState<'score' | 'rules' | 'trick' | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -1468,6 +1470,14 @@ export default function GameTableSketch({
                   className="tts-menu-item"
                   onClick={() => { setMenuOpen(false); setDrawer('rules') }}
                 >Правила и оформление стола</button>
+                {onOpenRecovery && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tts-menu-item"
+                    onClick={() => { setMenuOpen(false); onOpenRecovery() }}
+                  >Ссылка на партию</button>
+                )}
                 <button
                   type="button"
                   role="menuitem"

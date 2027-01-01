@@ -3,6 +3,7 @@ import SetupPage from './pages/SetupPage'
 import GameTable from './pages/GameTable'
 import GameTableSketch from './pages/GameTableSketch'
 import ErrorBoundary from './components/ErrorBoundary'
+import RecoveryLinkDialog from './components/RecoveryLinkDialog'
 import modernTableCss from './table.css?inline'
 import sketchTableCss from './table-sketch.css?inline'
 import {
@@ -103,6 +104,51 @@ function GameScreen({
     resume: Boolean(session.resume),
   })
 
+  const [recoveryOpen, setRecoveryOpen] = useState(false)
+  const [recovery, setRecovery] = useState<{
+    link: string
+    code: string
+  } | null>(null)
+  const autoRecoveryShownRef = useRef(false)
+  const cloudEnabled = Boolean(getSyncApiUrl())
+
+  const refreshRecoveryInfo = () => {
+    if (!cloudEnabled) return
+    const info = getActiveSyncInfo()
+    if (!info) return
+    try {
+      setRecovery({
+        link: buildRecoveryLink(info),
+        code: encodeRecoveryCode(info),
+      })
+    } catch {
+      setRecovery(null)
+    }
+  }
+
+  const openRecovery = () => {
+    refreshRecoveryInfo()
+    setRecoveryOpen(true)
+  }
+
+  useEffect(() => {
+    refreshRecoveryInfo()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [syncStatus.phase, cloudEnabled])
+
+  useEffect(() => {
+    if (
+      !recovery ||
+      session.resume ||
+      syncStatus.phase !== 'saved' ||
+      autoRecoveryShownRef.current
+    ) {
+      return
+    }
+    autoRecoveryShownRef.current = true
+    setRecoveryOpen(true)
+  }, [recovery, session.resume, syncStatus.phase])
+
   const handleExit = () => {
     if (game.state.status !== 'finished') {
       const confirmed = window.confirm(
@@ -128,8 +174,17 @@ function GameScreen({
         initialLogCount={initialLogCount}
         design={design}
         onDesignChange={onDesignChange}
+        onOpenRecovery={cloudEnabled ? openRecovery : undefined}
       />
       <CloudStatusBadge status={syncStatus} />
+      {recoveryOpen && (
+        <RecoveryLinkDialog
+          link={recovery?.link ?? null}
+          code={recovery?.code ?? null}
+          saved={syncStatus.phase === 'saved'}
+          onClose={() => setRecoveryOpen(false)}
+        />
+      )}
     </>
   )
 }

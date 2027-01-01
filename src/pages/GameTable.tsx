@@ -32,6 +32,7 @@ interface GameTableProps {
   initialLogCount?: number
   design?: TableDesign
   onDesignChange?: (design: TableDesign) => void
+  onOpenRecovery?: () => void
 }
 
 // Совпадает с мобильным медиа-запросом в table.css (max-width: 1359px), (max-height: 779px).
@@ -116,6 +117,7 @@ export default function GameTable({
   initialLogCount = 0,
   design = 'modern',
   onDesignChange,
+  onOpenRecovery,
 }: GameTableProps) {
   const [drawer, setDrawer] = useState<'score' | 'rules' | 'trick' | null>(null)
   const compactLayout = useCompactLayout()
@@ -1536,6 +1538,13 @@ export default function GameTable({
           <button className="tt-btn" onClick={() => setDrawer('trick')}>Взятка</button>
           <button className="tt-btn tt-btn-score" onClick={() => setDrawer('score')}>Счёт</button>
           <button className="tt-btn" onClick={() => setDrawer('rules')}>Правила</button>
+          {onOpenRecovery && (
+            <button
+              className="tt-btn"
+              title="Ссылка, чтобы продолжить партию на другом устройстве"
+              onClick={onOpenRecovery}
+            >Ссылка</button>
+          )}
           <button className="tt-btn tt-btn-lobby" onClick={onExit}>Новая партия</button>
         </div>
 
